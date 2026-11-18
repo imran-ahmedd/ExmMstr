@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { INSTITUTION_TYPES } from '../../src/constants/options.js';
+import { INSTITUTION_TYPES } from '../../src/legacy/constants/options.js';
 import {
   idSchema, emailSchema, textSchema, httpsUrlSchema, sessionCreateInput, institutionCreateInput, inviteCreateInput, memberRoleChangeInput,
   uploadRequestInput, sanitizeFileName, aiGenerateInput, totpCodeInput, recoveryCodeInput, staffCreateInput, INSTITUTION_TYPE_IDS, AI_QUESTION_TYPES, UPLOAD_PURPOSES,

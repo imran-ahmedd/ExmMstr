@@ -6,7 +6,7 @@ const { requirePermission, rateLimit } = require('../security/authz');
 // The key never reaches the browser: set it with `firebase functions:secrets:set GEMINI_API_KEY`
 const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
 const MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-// Mirror of src/constants/plans.js (aiCredits). -1 = unlimited.
+// Mirror of src/legacy/constants/plans.js (aiCredits). -1 = unlimited.
 const AI_CREDITS = { free: 5, starter: 50, professional: 300, institution: 1500, enterprise: -1 };
 const TYPES = ['mcq', 'cq', 'short', 'broad', 'math', 'tf'];
 

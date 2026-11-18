@@ -5,8 +5,8 @@ import {
   cleanParams, buildPrompt, normaliseItem, extractItems, parseQuestions,
   rankModels, autoModels, httpError, listModels, checkKey, modelCandidates,
   generateOnce, generateWithFallback, generateQuestionsDirect,
-} from '../src/services/gemini.js';
-import { getAiKey, setAiKey, clearAiKey, getAiModel, setAiModel, looksLikeKey } from '../src/services/aiKey.js';
+} from '../src/legacy/services/gemini.js';
+import { getAiKey, setAiKey, clearAiKey, getAiModel, setAiModel, looksLikeKey } from '../src/legacy/services/aiKey.js';
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const ok = (text, extra = {}) => json(200, { candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }], ...extra });

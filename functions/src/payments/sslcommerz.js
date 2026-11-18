@@ -12,7 +12,7 @@ const APP_URL = defineString('APP_URL');                 // e.g. https://your-ap
 const CALLBACK_BASE_URL = defineString('CALLBACK_BASE_URL'); // URL of the sslcommerzCallback function
 const LIVE = defineString('SSLC_LIVE', { default: 'false' });
 
-// Mirror of src/constants/plans.js (BDT per month)
+// Mirror of src/legacy/constants/plans.js (BDT per month)
 const PRICES = { starter: 500, professional: 1500, institution: 4000 };
 const base = () => (LIVE.value() === 'true' ? 'https://securepay.sslcommerz.com' : 'https://sandbox.sslcommerz.com');
 

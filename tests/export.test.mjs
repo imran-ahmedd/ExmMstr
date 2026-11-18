@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import JSZip from 'jszip';
 import { Packer } from 'docx';
-import { paginate } from '../src/preview/paginate.js';
-import { buildDocxDocument } from '../src/export/docxExport.js';
-import { buildSamplePaper } from '../src/constants/samplePaper.js';
+import { paginate } from '../src/legacy/preview/paginate.js';
+import { buildDocxDocument } from '../src/legacy/export/docxExport.js';
+import { buildSamplePaper } from '../src/legacy/constants/samplePaper.js';
 
 test('paginate: fills pages, keeps glued atoms together, splits oversized chains', () => {
   assert.deepEqual(paginate([50, 50, 50, 50, 50], [false, false, false, false, false], 200), [[0, 1, 2, 3], [4]]);

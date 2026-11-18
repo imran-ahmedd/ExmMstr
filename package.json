@@ -15,7 +15,7 @@
     "deploy:firestore": "firebase deploy --only firestore:rules,firestore:indexes",
     "deploy:functions": "firebase deploy --only functions",
     "emulators": "firebase emulators:start",
-    "check": "esbuild src/main.jsx --bundle --packages=external --format=esm --loader:.js=jsx --loader:.jsx=jsx --log-level=warning --outfile=node_modules/.cache/exam-master-check.js",
+    "check": "esbuild src/legacy/main.jsx --bundle --packages=external --format=esm --loader:.js=jsx --loader:.jsx=jsx --log-level=warning --outfile=node_modules/.cache/exam-master-check.js",
     "lint": "eslint . --max-warnings 9",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",

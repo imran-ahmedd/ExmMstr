@@ -18,7 +18,7 @@ const install = (opener = () => ({})) => {
   return ls;
 };
 let n = 0;
-const freshModule = () => import(`../src/export/printExport.js?instance=${++n}`); // a new module instance = a freshly loaded tab
+const freshModule = () => import(`../src/legacy/export/printExport.js?instance=${++n}`); // a new module instance = a freshly loaded tab
 
 test('print payload (S-07): answer keys are deleted from localStorage the moment the print tab reads them', async () => {
   const ls = install();
@@ -77,19 +77,19 @@ test('print payload: nothing is left behind when the pop-up is blocked, and stal
 });
 
 test('PDF import (S-05): pdf.js runs with eval-based font handling disabled', () => {
-  const src = readFileSync(new URL('../src/import/parsers.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../src/legacy/import/parsers.js', import.meta.url), 'utf8');
   assert.match(src, /getDocument\(\{[^}]*isEvalSupported: false[^}]*\}\)/);
 });
 
 test('Firebase config (S-22): no storage bucket is configured anywhere', () => {
-  for (const f of ['../src/firebase/config.js', '../.env.example', '../.env.production']) {
+  for (const f of ['../src/legacy/firebase/config.js', '../.env.example', '../.env.production']) {
     assert.equal(/storage_?bucket/i.test(readFileSync(new URL(f, import.meta.url), 'utf8')), false, f);
   }
 });
 
 // ---- free-plan quota message (Spark plan: Firestore stops at the daily limit)
-import bn from '../src/i18n/bn.js';
-import { QUOTA_MESSAGE, isQuotaMessage, isQuotaError } from '../src/utils/firebaseErrors.js';
+import bn from '../src/legacy/i18n/bn.js';
+import { QUOTA_MESSAGE, isQuotaMessage, isQuotaError } from '../src/legacy/utils/firebaseErrors.js';
 
 test('free quota: Firestore "Quota exceeded" errors are recognised and have a Bengali translation', () => {
   for (const m of ['Quota exceeded.', 'quota exceeded', 'resource-exhausted', 'FirebaseError: Resource exhausted', '8 RESOURCE_EXHAUSTED: Quota exceeded']) assert.equal(isQuotaMessage(m), true, m);
@@ -100,6 +100,6 @@ test('free quota: Firestore "Quota exceeded" errors are recognised and have a Be
   assert.equal(isQuotaError({ code: 'permission-denied' }), false);
   assert.equal(isQuotaError(null), false);
   assert.ok(bn[QUOTA_MESSAGE] && bn[QUOTA_MESSAGE].includes('দৈনিক'), 'Bengali text exists for the quota message');
-  const toast = readFileSync(new URL('../src/components/common/Toast.jsx', import.meta.url), 'utf8');
+  const toast = readFileSync(new URL('../src/legacy/components/common/Toast.jsx', import.meta.url), 'utf8');
   assert.match(toast, /isQuotaMessage\(t\) \? tr\(QUOTA_MESSAGE\)/, 'the Toast shows the friendly message for quota errors');
 });

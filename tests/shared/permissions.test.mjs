@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ROLES as LEGACY_ROLES, ROLE_PERMISSIONS as LEGACY_PERMS, PAPER_FULL_ACCESS as LEGACY_FULL, PUBLISHED_STATUSES as LEGACY_PUBLISHED } from '../../src/constants/roles.js';
+import { ROLES as LEGACY_ROLES, ROLE_PERMISSIONS as LEGACY_PERMS, PAPER_FULL_ACCESS as LEGACY_FULL, PUBLISHED_STATUSES as LEGACY_PUBLISHED } from '../../src/legacy/constants/roles.js';
 import {
   TENANT_ROLES, TENANT_ROLE_PERMISSIONS, TENANT_PERMISSIONS, PAPER_FULL_ACCESS, PUBLISHED_STATUSES, roleCan, rolesWith,
   PLATFORM_ROLES, PLATFORM_PERMISSIONS, DEFAULT_PLATFORM_ROLE_PERMISSIONS, platformCan, grantMatches, RULE_FUNCTIONS, renderRuleHelpers,

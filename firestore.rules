@@ -2,7 +2,7 @@ rules_version = '2';
 
 // EXAM MASTER security rules.
 // Every institution-owned document carries `institutionId`; access is decided by the caller's membership
-// document `memberships/{uid}_{institutionId}`. Role lists below mirror src/constants/roles.js.
+// document `memberships/{uid}_{institutionId}`. Role lists below mirror src/legacy/constants/roles.js.
 service cloud.firestore {
   match /databases/{database}/documents {
 

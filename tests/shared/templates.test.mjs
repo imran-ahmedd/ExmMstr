@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ADVANCED_TEMPLATES } from '../../src/constants/plans.js';
-import { BUILTIN_TEMPLATES } from '../../src/constants/templates.js';
+import { ADVANCED_TEMPLATES } from '../../src/legacy/constants/plans.js';
+import { BUILTIN_TEMPLATES } from '../../src/legacy/constants/templates.js';
 import { PLAN_SEED_LIST, resolveEntitlements } from '../../src/shared/plans/index.js';
 import {
   TEMPLATE_CATALOG, TEMPLATE_ACCESS_MATRIX, LEGACY_TEMPLATE_IDS, SYSTEM_TEMPLATE_IDS, TIER_IDS, accessibleTemplates, canUseTemplate, templateById,

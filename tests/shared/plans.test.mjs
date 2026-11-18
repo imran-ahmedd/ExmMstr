@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PLANS as LEGACY_PLANS, PLAN_ORDER as LEGACY_ORDER } from '../../src/constants/plans.js';
+import { PLANS as LEGACY_PLANS, PLAN_ORDER as LEGACY_ORDER } from '../../src/legacy/constants/plans.js';
 import {
   TIER_IDS, PLAN_SEED, PLAN_SEED_LIST, legacyPlanView, LIMIT_DEFS, monthKey, emptyUsage, counterValue, applyUsage,
   effectiveStatus, resolveEntitlements, checkLimit,
@@ -15,7 +15,7 @@ test('seed plans reproduce today\'s five tiers exactly (limits, prices, order)',
   assert.deepEqual(PLAN_SEED_LIST.map((p) => p.id), LEGACY_ORDER);
   for (const id of LEGACY_ORDER) {
     const view = legacyPlanView(PLAN_SEED[id]);
-    assert.deepEqual(view, LEGACY_PLANS[id], `plan ${id} differs from src/constants/plans.js`);
+    assert.deepEqual(view, LEGACY_PLANS[id], `plan ${id} differs from src/legacy/constants/plans.js`);
   }
   PLAN_SEED_LIST.forEach((p, i) => assert.equal(p.rank, i));
 });

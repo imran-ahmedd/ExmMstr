@@ -1,7 +1,7 @@
 const admin = require('firebase-admin');
 const { HttpsError } = require('firebase-functions/v2/https');
 
-// Subset of src/constants/roles.js that server code needs. Keep in sync.
+// Subset of src/legacy/constants/roles.js that server code needs. Keep in sync.
 const PERMS = {
   institution_admin: ['*'],
   teacher: ['ai.use'],
