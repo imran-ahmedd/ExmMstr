@@ -25,7 +25,9 @@ const text = (p) => readFileSync(p, 'utf8');
 
 test('POLICY: Firebase Storage is never used (no SDK import, no upload helpers, no storage bucket)', () => {
   const bad = /firebase\/storage|firebase-admin\/storage|@firebase\/storage|\bgetStorage\s*\(|\buploadBytes(Resumable)?\s*\(|\buploadString\s*\(|\.storage\(\)|\bfirebasestorage\.(app|googleapis\.com)\b/;
-  const hits = code.filter((p) => bad.test(text(p))).map(rel);
+  // The only file allowed to NAME these packages is the lint config that bans them (see tests/lint-config.test.mjs, which proves the ban fires).
+  const BAN_LISTS = new Set(['eslint.config.js']);
+  const hits = code.filter((p) => !BAN_LISTS.has(rel(p)) && bad.test(text(p))).map(rel);
   assert.deepEqual(hits, [], `Firebase Storage reference found in: ${hits.join(', ')}`);
   for (const pkg of ['package.json', 'functions/package.json']) {
     const deps = JSON.stringify(Object.keys({ ...JSON.parse(text(path.join(ROOT, pkg))).dependencies, ...JSON.parse(text(path.join(ROOT, pkg))).devDependencies }));

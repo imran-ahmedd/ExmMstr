@@ -116,7 +116,7 @@ test('checkLimit: boundaries, unlimited, deltas, monthly windows, error codes', 
   assert.equal(checkLimit(ent, applyUsage(emptyUsage(), 'papers', 1e9), 'papers', 1e6).ok, true);
   // monthly window
   const nov = Date.parse('2026-11-05T00:00:00Z'), dec = Date.parse('2026-12-05T00:00:00Z');
-  let ex = applyUsage(emptyUsage(), 'exportsPerMonth', 10, nov);
+  const ex = applyUsage(emptyUsage(), 'exportsPerMonth', 10, nov);
   assert.equal(checkLimit(free, ex, 'exportsPerMonth', 1, nov).ok, false, '10/10 in November');
   assert.equal(checkLimit(free, ex, 'exportsPerMonth', 1, dec).ok, true, 'December starts fresh');
   // unknown / unconfigured keys fail closed

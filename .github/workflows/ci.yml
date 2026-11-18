@@ -1,0 +1,58 @@
+# Continuous integration for EXAM MASTER.
+# Runs on every push to main / phase branches and on every pull request. Nothing here deploys anything.
+# Action versions mirror the ones already used by deploy.yml; Dependabot (.github/dependabot.yml) keeps them current.
+name: CI
+
+on:
+  push:
+    branches: [main, 'phase-*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  verify:
+    name: Lint, format, unit tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install (reproducible, from the lockfile)
+        run: npm ci --no-audit --no-fund
+      - name: ESLint (includes the firebase/storage ban and the import-layering rules)
+        run: npm run lint
+      - name: Prettier (new-architecture code only; see .prettierignore)
+        run: npm run format:check
+      - name: Unit and policy tests (no Firebase Storage, no secrets in git, layering)
+        run: npm test
+      - name: Bundle check (syntax and import graph of the app)
+        run: npm run check
+      - name: Production build (Vite legacy build; the Next.js build joins in work package 2.2)
+        run: npm run build
+
+  audit:
+    name: Dependency audit gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      # Fails on a new high/critical advisory or an expired exception in security/audit-baseline.json. Fails closed if the registry is unreachable.
+      - name: npm audit gate
+        run: npm run audit:gate

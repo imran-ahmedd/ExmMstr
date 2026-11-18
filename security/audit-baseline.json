@@ -1,0 +1,94 @@
+{
+  "$comment": "Accepted high-severity advisories in PRODUCTION dependencies. Policy and tooling: scripts/audit-gate.mjs. An entry needs a reason, a plan and a reviewBy date; after that date the gate fails again. CRITICAL advisories can never be accepted. Recorded 2026-11-18 from `npm audit --omit=dev`.",
+  "failOn": "high",
+  "accepted": [
+    {
+      "id": "GHSA-m9gg-hp2v-232j",
+      "package": "@grpc/grpc-js",
+      "severity": "high",
+      "reason": "Concerns gRPC servers that use client-certificate authentication. This project runs no gRPC server. The package is only a Node-side dependency of firebase@10; the browser bundle uses the Firestore web transport.",
+      "plan": "Disappears with the Firebase JS SDK upgrade on staging (Phase 2 exit gate) once the emulator and e2e suites can verify it.",
+      "reviewBy": "2027-01-31"
+    },
+    {
+      "id": "GHSA-f269-vfmq-vjvj",
+      "package": "undici",
+      "severity": "high",
+      "reason": "undici is pulled in by firebase@10 Node builds only. The browser bundle does not contain it and no server code in this repository imports the Firebase client SDK (server code uses firebase-admin).",
+      "plan": "Resolved together with the Firebase JS SDK upgrade (see @grpc/grpc-js).",
+      "reviewBy": "2027-01-31"
+    },
+    {
+      "id": "GHSA-vrm6-8vpv-qv8q",
+      "package": "undici",
+      "severity": "high",
+      "reason": "Same as GHSA-f269-vfmq-vjvj (undici WebSocket client, firebase@10 Node build only).",
+      "plan": "Resolved together with the Firebase JS SDK upgrade.",
+      "reviewBy": "2027-01-31"
+    },
+    {
+      "id": "GHSA-v9p9-hfj2-hcw8",
+      "package": "undici",
+      "severity": "high",
+      "reason": "Same as GHSA-f269-vfmq-vjvj (undici WebSocket client, firebase@10 Node build only).",
+      "plan": "Resolved together with the Firebase JS SDK upgrade.",
+      "reviewBy": "2027-01-31"
+    },
+    {
+      "id": "GHSA-rfgv-xxqx-mfg5",
+      "package": "undici",
+      "severity": "high",
+      "reason": "Same as GHSA-f269-vfmq-vjvj (undici WebSocket client, firebase@10 Node build only).",
+      "plan": "Resolved together with the Firebase JS SDK upgrade.",
+      "reviewBy": "2027-01-31"
+    },
+    {
+      "id": "GHSA-2m5v-pch6-74hx",
+      "package": "undici",
+      "severity": "high",
+      "reason": "TLS options dropped in an undici Agent. Not reachable: no code here creates an undici Agent; firebase@10 Node build only.",
+      "plan": "Resolved together with the Firebase JS SDK upgrade.",
+      "reviewBy": "2027-01-31"
+    },
+    {
+      "id": "GHSA-qrxm-fqhp-jwvm",
+      "package": "undici",
+      "severity": "high",
+      "reason": "TLS 1.2 renegotiation denial of service in the undici client. Not reachable from the browser bundle; firebase@10 Node build only.",
+      "plan": "Resolved together with the Firebase JS SDK upgrade.",
+      "reviewBy": "2027-01-31"
+    },
+    {
+      "id": "GHSA-vxpw-j846-p89q",
+      "package": "undici",
+      "severity": "high",
+      "reason": "Same as GHSA-f269-vfmq-vjvj (undici WebSocket client, firebase@10 Node build only).",
+      "plan": "Resolved together with the Firebase JS SDK upgrade.",
+      "reviewBy": "2027-01-31"
+    },
+    {
+      "id": "GHSA-4r6h-8v6p-xvw6",
+      "package": "xlsx",
+      "severity": "high",
+      "reason": "Prototype pollution when parsing a crafted spreadsheet. Reachable only through the import screen: the user opens a file in their own browser. No fixed build exists on npm (SheetJS publishes fixes outside the registry).",
+      "plan": "Finding S-06: replace xlsx with a maintained parser in Phase 5.1 (server-side hardened bulk import) and run parsing with size limits.",
+      "reviewBy": "2027-01-31"
+    },
+    {
+      "id": "GHSA-5pgg-2g8v-p4x9",
+      "package": "xlsx",
+      "severity": "high",
+      "reason": "ReDoS when parsing a crafted spreadsheet. Same exposure as GHSA-4r6h-8v6p-xvw6: a user can only hang their own tab.",
+      "plan": "Finding S-06, Phase 5.1.",
+      "reviewBy": "2027-01-31"
+    },
+    {
+      "id": "GHSA-mrhx-c7xc-m3w5",
+      "package": "zod",
+      "severity": "high",
+      "reason": "Zod can use a lot of memory while validating very large constrained arrays. Zod is also in the browser bundle (legacy form validators), where only the user's own input is validated. Server routes that use src/shared/schemas will cap the request body size before parsing, which bounds the exposure.",
+      "plan": "Move src/shared/schemas to zod 4 (>= 4.6.7) together with the first server APIs (work package 2.6); tests in tests/shared/schemas.test.mjs are the safety net.",
+      "reviewBy": "2026-12-31"
+    }
+  ]
+}
