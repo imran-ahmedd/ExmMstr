@@ -5,10 +5,15 @@
  * It never touches Firebase, Google API, Cloudinary or any other cross-origin data request:
  * login and data always come from the network (Firestore keeps its own offline cache).
  *
- * The deploy workflow replaces BUILD_ID on every deploy, so each deploy ships a changed sw.js and
- * browsers update the worker (and drop the old shell cache) by themselves.
+ * What it may cache is an allowlist, never "everything same-origin": the hashed build files, the icons/manifest and the shell page.
+ * Server endpoints (/api/...), framework data requests and every cross-origin request always go straight to the network, so live
+ * or per-user data can never be served from this device-wide cache to somebody else.
+ *
+ * Every deploy needs a different build id so browsers update the worker and drop the old shell cache by themselves. The id arrives
+ * in the registration URL (sw.js?v=<id>, see src/legacy/pwa/register.js), which works the same under Vite and Next.js. The
+ * placeholder is the fallback for builds that were given no id; the deploy workflow still stamps it with the commit hash.
  */
-const BUILD_ID = '__BUILD_ID__';
+const BUILD_ID = new URL(self.location.href).searchParams.get('v') || '__BUILD_ID__';
 const SHELL_CACHE = `em-shell-${BUILD_ID}`;
 const ASSET_CACHE = 'em-assets'; // build files have hashed names, so they stay valid across deploys
 const FONT_CACHE = 'em-fonts';
@@ -16,8 +21,17 @@ const MAX_ASSETS = 160; // the oldest files are dropped beyond this
 const NETWORK_TIMEOUT_MS = 4000; // slower than this: open the cached shell instead of waiting
 const ROOT = self.registration.scope; // https://USER.github.io/REPO/ (always ends with "/")
 
+// Paths below the site root, as `path.startsWith(prefix)`:
+const IMMUTABLE = ['assets/', '_next/static/']; // hashed build output (Vite / Next.js): a name never changes its content -> cache first
+const STATIC_FILES = ['favicon.svg', 'manifest.webmanifest', 'icons/']; // small files that change rarely -> stale while revalidate
+const LIVE = ['api/']; // server endpoints: never touched, not even for navigations
+
 const isRoot = (href) => { const u = new URL(href); return u.origin + u.pathname === ROOT; };
 const storable = (res) => res.ok || res.type === 'opaque';
+// Build files are matched by URL alone. Some hosts send `Vary: Origin` (vite preview does); a module <script> carries an Origin header
+// that the worker's own pre-cache request did not, so without this the pre-cached copy would never match and a first visit could not
+// be reopened offline.
+const MATCH = { ignoreVary: true };
 
 function withTimeout(promise, ms) {
   return new Promise((resolve, reject) => {
@@ -45,7 +59,7 @@ self.addEventListener('install', (event) => {
       .filter((href) => href.startsWith(ROOT));
     await Promise.all(urls.map(async (href) => {
       try {
-        if (await assets.match(href)) return;
+        if (await assets.match(href, MATCH)) return;
         const r = await fetch(href);
         if (r.ok) await assets.put(href, r);
       } catch (e) { /* it is cached when first used instead */ }
@@ -75,7 +89,7 @@ async function openPage(event) {
     }
     return res;
   } catch (e) {
-    const shell = (await (await caches.open(SHELL_CACHE)).match(ROOT)) || (await caches.match(ROOT));
+    const shell = (await (await caches.open(SHELL_CACHE)).match(ROOT, MATCH)) || (await caches.match(ROOT, MATCH));
     if (shell) return shell;
     return new Response(
       '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline</title><p style="font:16px system-ui,sans-serif;padding:24px">You are offline. Connect to the internet and open the app again.</p>',
@@ -86,7 +100,7 @@ async function openPage(event) {
 
 async function cacheFirst(event, name) {
   const cache = await caches.open(name);
-  const hit = await cache.match(event.request);
+  const hit = await cache.match(event.request, MATCH);
   if (hit) return hit;
   const res = await fetch(event.request);
   if (storable(res)) event.waitUntil(cache.put(event.request, res.clone()).catch(() => {}));
@@ -95,7 +109,7 @@ async function cacheFirst(event, name) {
 
 async function staleWhileRevalidate(event, name) {
   const cache = await caches.open(name);
-  const hit = await cache.match(event.request);
+  const hit = await cache.match(event.request, MATCH);
   const refresh = fetch(event.request).then((res) => {
     if (storable(res)) event.waitUntil(cache.put(event.request, res.clone()).catch(() => {}));
     return res;
@@ -108,17 +122,16 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  const ours = url.origin === self.location.origin && url.href.startsWith(ROOT);
 
-  if (req.mode === 'navigate') {
-    if (ours) event.respondWith(openPage(event));
-  } else if (ours) {
-    // /assets/ holds the hashed build output (never changes under the same name); the rest is icons, manifest, favicon
-    event.respondWith(url.href.startsWith(`${ROOT}assets/`) ? cacheFirst(event, ASSET_CACHE) : staleWhileRevalidate(event, ASSET_CACHE));
-  } else if (url.hostname === 'fonts.googleapis.com') {
-    event.respondWith(staleWhileRevalidate(event, FONT_CACHE));
-  } else if (url.hostname === 'fonts.gstatic.com') {
-    event.respondWith(cacheFirst(event, FONT_CACHE));
+  if (url.origin === self.location.origin && url.href.startsWith(ROOT)) {
+    const path = url.href.slice(ROOT.length);
+    if (LIVE.some((prefix) => path.startsWith(prefix))) return; // straight to the network
+    if (req.mode === 'navigate') return event.respondWith(openPage(event));
+    if (IMMUTABLE.some((prefix) => path.startsWith(prefix))) return event.respondWith(cacheFirst(event, ASSET_CACHE));
+    if (STATIC_FILES.some((prefix) => path.startsWith(prefix))) return event.respondWith(staleWhileRevalidate(event, ASSET_CACHE));
+    return; // anything else of ours (framework data requests, future endpoints) is never cached
   }
+  if (url.hostname === 'fonts.googleapis.com') event.respondWith(staleWhileRevalidate(event, FONT_CACHE));
+  else if (url.hostname === 'fonts.gstatic.com') event.respondWith(cacheFirst(event, FONT_CACHE));
   // Everything else (Firebase, Google APIs, Cloudinary, CDN scripts) goes to the network untouched.
 });
