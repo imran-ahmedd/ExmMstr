@@ -81,3 +81,31 @@ test('allowed imports are not flagged (the rules are not over-broad)', async () 
     [],
   );
 });
+
+const lintSyntax = async (filePath, code) => {
+  const [res] = await eslint.lintText(code, { filePath });
+  return res.messages.filter((m) => m.ruleId === 'no-restricted-syntax' || m.fatal);
+};
+
+test('browser code may read only NEXT_PUBLIC_* and NODE_ENV from process.env', async () => {
+  for (const code of [
+    'export const a = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "";',
+    'export const b = process.env.NODE_ENV === "production";',
+  ])
+    assert.deepEqual(await lintSyntax('src/legacy/env.js', code), [], code);
+
+  for (const code of [
+    'export const a = process.env.FIREBASE_ADMIN_PRIVATE_KEY;',
+    'export const b = process.env.GEMINI_API_KEY;',
+    'export const c = process.env.PUBLIC_NOT_QUITE;',
+    'const key = "NEXT_PUBLIC_X"; export const d = process.env[key];',
+    'export const { FIREBASE_ADMIN_PRIVATE_KEY } = process.env;',
+    'const e = process.env; export default e;',
+  ])
+    assert.ok((await lintSyntax('src/legacy/pages/X.jsx', code)).length >= 1, `browser code accepted: ${code}`);
+  assert.ok((await lintSyntax('src/app/layout.js', 'export const x = process.env.APP_ORIGIN;')).length >= 1);
+});
+
+test('server code is free to read process.env', async () => {
+  assert.deepEqual(await lintSyntax('src/server/x.js', 'export const x = process.env.APP_ORIGIN;'), []);
+});

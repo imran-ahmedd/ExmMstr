@@ -1,5 +1,7 @@
-const cloud = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
-const preset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
+import { env } from '../env.js';
+
+const cloud = env.CLOUDINARY_CLOUD_NAME;
+const preset = env.CLOUDINARY_UPLOAD_PRESET;
 export const uploadsEnabled = Boolean(cloud && preset);
 const ALLOWED = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 

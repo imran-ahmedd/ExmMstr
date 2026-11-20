@@ -54,6 +54,27 @@ const ISOMORPHIC_ONLY = [
   { group: ['**/server/**', '**/legacy/**'], message: 'src/shared must not import server or legacy code.' },
 ];
 
+// What browser code may read from process.env. Everything not named NEXT_PUBLIC_* is a server secret or setting: the bundler would
+// leave it undefined here, and the day somebody "fixes" that by renaming it, a secret ships to every visitor.
+const PROCESS_ENV = "[object.type='MemberExpression'][object.object.name='process'][object.property.name='env']";
+const BROWSER_ENV_RULES = [
+  {
+    selector: `MemberExpression${PROCESS_ENV}[computed=false][property.name!=/^(NEXT_PUBLIC_[A-Z0-9_]+|NODE_ENV)$/]`,
+    message:
+      'Browser code may only read process.env.NEXT_PUBLIC_* (and NODE_ENV). Anything else is a server-only setting.',
+  },
+  {
+    selector: `MemberExpression${PROCESS_ENV}[computed=true]`,
+    message:
+      'Computed process.env[...] cannot be inlined by the bundlers and would be empty in the browser. Write each NEXT_PUBLIC_* name literally.',
+  },
+  {
+    selector: "VariableDeclarator[init.type='MemberExpression'][init.object.name='process'][init.property.name='env']",
+    message:
+      'Do not destructure or alias process.env in browser code: the bundlers only replace literal process.env.NEXT_PUBLIC_* reads.',
+  },
+];
+
 const unusedVars = [
   'warn',
   {
@@ -105,12 +126,14 @@ export default [
       ecmaVersion: 'latest',
       sourceType: 'module',
       parserOptions: { ecmaFeatures: { jsx: true } },
-      globals: { ...globals.browser },
+      // `process` exists in browser code only as a build-time constant: the bundlers replace the literal reads below.
+      globals: { ...globals.browser, process: 'readonly' },
     },
     plugins: { 'react-hooks': reactHooks },
     rules: {
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
+      'no-restricted-syntax': ['error', ...BROWSER_ENV_RULES],
       'no-restricted-imports': [
         'error',
         { paths: STORAGE_BAN, patterns: [...STORAGE_PATTERNS, ...SERVER_ONLY_FROM_BROWSER] },
@@ -160,12 +183,19 @@ export default [
   {
     files: [
       'tests/**/*.mjs',
+      'config/**/*.mjs',
       'scripts/**/*.{js,mjs}',
       '*.config.{js,mjs}',
       'next.config.mjs',
       'functions/scripts/**/*.js',
     ],
     languageOptions: { ecmaVersion: 'latest', sourceType: 'module', globals: { ...globals.node } },
+  },
+
+  // ---- End-to-end tests: the callbacks passed to page.evaluate() run inside the browser page
+  {
+    files: ['tests/e2e/**/*.mjs'],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
 
   // ---- Cloud Functions (kept as reference; CommonJS or ESM depending on the file)

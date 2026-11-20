@@ -115,11 +115,35 @@ test('POLICY: .env.example never carries a value for a secret setting', () => {
   const lines = text(path.join(ROOT, '.env.example'))
     .split('\n')
     .filter((l) => /^[A-Z0-9_]+=/.test(l));
-  assert.ok(lines.length >= 5);
+  assert.ok(lines.length >= 10);
   for (const l of lines) {
     const [k, v] = [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)];
-    if (/(SECRET|PASS|PRIVATE|TOKEN|API_KEY)/.test(k) && !k.startsWith('VITE_FIREBASE_'))
+    if (/(SECRET|PASS|PRIVATE|TOKEN|API_KEY)/.test(k) && !k.startsWith('NEXT_PUBLIC_FIREBASE_'))
       assert.equal(v, '', `${k} must be empty in .env.example`);
-    assert.ok(!/^VITE_.*(SECRET|PRIVATE|PASS)/.test(k), `${k}: a browser-exposed variable must not be a secret`);
+    assert.ok(
+      !/^(VITE|NEXT_PUBLIC)_.*(SECRET|PRIVATE|PASS|ADMIN)/.test(k),
+      `${k}: a browser-exposed variable must not be a secret`,
+    );
   }
+  // the server-only settings the code relies on are documented, and only as empty placeholders
+  for (const k of [
+    'FIREBASE_ADMIN_PROJECT_ID',
+    'FIREBASE_ADMIN_CLIENT_EMAIL',
+    'FIREBASE_ADMIN_PRIVATE_KEY',
+    'APP_ORIGIN',
+  ])
+    assert.ok(lines.includes(`${k}=`), `.env.example must list ${k} (empty)`);
+});
+
+test('POLICY: the committed .env.production holds public NEXT_PUBLIC_* values only', () => {
+  const lines = text(path.join(ROOT, '.env.production'))
+    .split('\n')
+    .filter((l) => /^[A-Za-z0-9_]+=/.test(l));
+  assert.ok(lines.length >= 5);
+  for (const l of lines)
+    assert.match(
+      l,
+      /^NEXT_PUBLIC_[A-Z0-9_]+=/,
+      `.env.production is tracked in git: ${l.split('=')[0]} must be NEXT_PUBLIC_*`,
+    );
 });

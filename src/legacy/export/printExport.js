@@ -1,8 +1,9 @@
 import { newId } from '../utils/id.js';
+import { BASE_URL } from '../env.js';
 
 const PREFIX = 'em-print-';
-// '/' normally, '/REPO/' on a GitHub Pages project site (set by Vite's `base`)
-const BASE = (import.meta.env && import.meta.env.BASE_URL) || '/';
+// '/' normally, '/REPO/' on a GitHub Pages project site
+const BASE = BASE_URL;
 
 // A print payload only has to live until the new tab has read it. It contains the paper AND its answer keys, so it is
 // short-lived (10 minutes) and deleted the moment it is read (finding S-07).

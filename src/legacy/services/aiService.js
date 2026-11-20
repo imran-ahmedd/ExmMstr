@@ -4,10 +4,11 @@ import { docFromText } from '../utils/richtext.js';
 import { newId } from '../utils/id.js';
 import { generateQuestionsDirect, GeminiError, MSG } from './gemini.js';
 import { getAiKey, getAiModel } from './aiKey.js';
+import { env } from '../env.js';
 
 // 'direct' (default): the browser talks to Google Gemini with the user's own free key. Needs no Cloud Functions and no billing.
-// 'functions': the original Cloud Function (needs the Firebase Blaze plan and a GEMINI_API_KEY secret). Set VITE_AI_MODE=functions.
-export const aiMode = () => (import.meta.env && import.meta.env.VITE_AI_MODE === 'functions' ? 'functions' : 'direct');
+// 'functions': the original Cloud Function (needs the Firebase Blaze plan and a GEMINI_API_KEY secret). Set NEXT_PUBLIC_AI_MODE=functions (the old name VITE_AI_MODE still works).
+export const aiMode = () => (env.AI_MODE === 'functions' ? 'functions' : 'direct');
 
 // Resolves to { questions, model } (raw items; nothing is saved here).
 export async function generateQuestionsAI(payload, { uid } = {}) {

@@ -4,9 +4,10 @@ import AppRoutes from './routes/AppRoutes.jsx';
 import SetupScreen from './pages/SetupScreen.jsx';
 import { isFirebaseConfigured } from './firebase/config.js';
 import { useAuthStore } from './store/authStore.js';
+import { env } from './env.js';
 
-// Vite's BASE_URL is '/' normally and '/REPO/' on a GitHub Pages project site; the router wants it without the trailing slash.
-const basename = (import.meta.env.BASE_URL || '/').replace(/\/$/, '') || '/';
+// BASE_PATH is '' at a domain root and '/REPO' on a GitHub Pages project site; the router wants '/' for the root.
+const basename = env.BASE_PATH || '/';
 
 export default function App() {
   useEffect(() => { useAuthStore.getState().init(); }, []);
