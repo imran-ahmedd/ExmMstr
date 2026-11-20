@@ -13,11 +13,19 @@ import reactHooks from 'eslint-plugin-react-hooks';
 
 // Firebase Storage is forbidden by the master prompt (section 2). Also enforced by tests/policy.test.mjs.
 const STORAGE_BAN = [
-  { name: 'firebase/storage', message: 'Firebase Storage is not allowed. Use the storage provider abstraction (Cloudinary / S3-compatible).' },
+  {
+    name: 'firebase/storage',
+    message: 'Firebase Storage is not allowed. Use the storage provider abstraction (Cloudinary / S3-compatible).',
+  },
   { name: 'firebase-admin/storage', message: 'Firebase Storage is not allowed.' },
-  { name: '@google-cloud/storage', message: 'Cloud Storage buckets are not allowed. Use the storage provider abstraction.' },
+  {
+    name: '@google-cloud/storage',
+    message: 'Cloud Storage buckets are not allowed. Use the storage provider abstraction.',
+  },
 ];
-const STORAGE_PATTERNS = [{ group: ['@firebase/storage', '@firebase/storage-*'], message: 'Firebase Storage is not allowed.' }];
+const STORAGE_PATTERNS = [
+  { group: ['@firebase/storage', '@firebase/storage-*'], message: 'Firebase Storage is not allowed.' },
+];
 
 const SERVER_ONLY_FROM_BROWSER = [
   { group: ['**/server/**'], message: 'Server-only code must never be imported by client code.' },
@@ -27,21 +35,49 @@ const SERVER_ONLY_FROM_BROWSER = [
 
 const BROWSER_FROM_SERVER = [
   { group: ['react', 'react-dom', 'react-dom/*', 'react/*'], message: 'Server modules must not depend on React.' },
-  { group: ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/functions'], message: 'Server modules use the Admin SDK, not the browser SDK.' },
+  {
+    group: ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/functions'],
+    message: 'Server modules use the Admin SDK, not the browser SDK.',
+  },
   { group: ['**/legacy/**'], message: 'Server modules must not import the legacy browser app.' },
 ];
 
 const ISOMORPHIC_ONLY = [
-  { group: ['node:*', 'fs', 'path', 'crypto', 'os', 'child_process'], message: 'src/shared must run in the browser and on the server: no Node built-ins.' },
-  { group: ['firebase', 'firebase/*', 'firebase-admin', 'firebase-admin/*', 'react', 'react-dom', 'next', 'next/*'], message: 'src/shared must not depend on a platform SDK or framework.' },
+  {
+    group: ['node:*', 'fs', 'path', 'crypto', 'os', 'child_process'],
+    message: 'src/shared must run in the browser and on the server: no Node built-ins.',
+  },
+  {
+    group: ['firebase', 'firebase/*', 'firebase-admin', 'firebase-admin/*', 'react', 'react-dom', 'next', 'next/*'],
+    message: 'src/shared must not depend on a platform SDK or framework.',
+  },
   { group: ['**/server/**', '**/legacy/**'], message: 'src/shared must not import server or legacy code.' },
 ];
 
-const unusedVars = ['warn', { args: 'after-used', argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors: 'none', ignoreRestSiblings: true }];
+const unusedVars = [
+  'warn',
+  {
+    args: 'after-used',
+    argsIgnorePattern: '^_',
+    varsIgnorePattern: '^_',
+    caughtErrors: 'none',
+    ignoreRestSiblings: true,
+  },
+];
 
 export default [
   {
-    ignores: ['node_modules/**', '.next/**', 'dist/**', 'out/**', 'coverage/**', 'playwright-report/**', 'test-results/**', 'functions/node_modules/**', 'backups/**'],
+    ignores: [
+      'node_modules/**',
+      '.next/**',
+      'dist/**',
+      'out/**',
+      'coverage/**',
+      'playwright-report/**',
+      'test-results/**',
+      'functions/node_modules/**',
+      'backups/**',
+    ],
   },
 
   js.configs.recommended,
@@ -75,7 +111,10 @@ export default [
     rules: {
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
-      'no-restricted-imports': ['error', { paths: STORAGE_BAN, patterns: [...STORAGE_PATTERNS, ...SERVER_ONLY_FROM_BROWSER] }],
+      'no-restricted-imports': [
+        'error',
+        { paths: STORAGE_BAN, patterns: [...STORAGE_PATTERNS, ...SERVER_ONLY_FROM_BROWSER] },
+      ],
     },
   },
 
@@ -84,7 +123,10 @@ export default [
     files: ['src/server/**/*.js', 'src/app/api/**/*.js'],
     languageOptions: { ecmaVersion: 'latest', sourceType: 'module', globals: { ...globals.node } },
     rules: {
-      'no-restricted-imports': ['error', { paths: STORAGE_BAN, patterns: [...STORAGE_PATTERNS, ...BROWSER_FROM_SERVER] }],
+      'no-restricted-imports': [
+        'error',
+        { paths: STORAGE_BAN, patterns: [...STORAGE_PATTERNS, ...BROWSER_FROM_SERVER] },
+      ],
     },
   },
 
@@ -94,7 +136,14 @@ export default [
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',
-      globals: { console: 'readonly', URL: 'readonly', URLSearchParams: 'readonly', TextEncoder: 'readonly', TextDecoder: 'readonly', structuredClone: 'readonly' },
+      globals: {
+        console: 'readonly',
+        URL: 'readonly',
+        URLSearchParams: 'readonly',
+        TextEncoder: 'readonly',
+        TextDecoder: 'readonly',
+        structuredClone: 'readonly',
+      },
     },
     rules: {
       'no-restricted-imports': ['error', { paths: STORAGE_BAN, patterns: [...STORAGE_PATTERNS, ...ISOMORPHIC_ONLY] }],
@@ -109,7 +158,13 @@ export default [
 
   // ---- Node tooling, tests, scripts, configs
   {
-    files: ['tests/**/*.mjs', 'scripts/**/*.{js,mjs}', '*.config.{js,mjs}', 'next.config.mjs', 'functions/scripts/**/*.js'],
+    files: [
+      'tests/**/*.mjs',
+      'scripts/**/*.{js,mjs}',
+      '*.config.{js,mjs}',
+      'next.config.mjs',
+      'functions/scripts/**/*.js',
+    ],
     languageOptions: { ecmaVersion: 'latest', sourceType: 'module', globals: { ...globals.node } },
   },
 

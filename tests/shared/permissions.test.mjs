@@ -1,10 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ROLES as LEGACY_ROLES, ROLE_PERMISSIONS as LEGACY_PERMS, PAPER_FULL_ACCESS as LEGACY_FULL, PUBLISHED_STATUSES as LEGACY_PUBLISHED } from '../../src/legacy/constants/roles.js';
 import {
-  TENANT_ROLES, TENANT_ROLE_PERMISSIONS, TENANT_PERMISSIONS, PAPER_FULL_ACCESS, PUBLISHED_STATUSES, roleCan, rolesWith,
-  PLATFORM_ROLES, PLATFORM_PERMISSIONS, DEFAULT_PLATFORM_ROLE_PERMISSIONS, platformCan, grantMatches, RULE_FUNCTIONS, renderRuleHelpers,
+  ROLES as LEGACY_ROLES,
+  ROLE_PERMISSIONS as LEGACY_PERMS,
+  PAPER_FULL_ACCESS as LEGACY_FULL,
+  PUBLISHED_STATUSES as LEGACY_PUBLISHED,
+} from '../../src/legacy/constants/roles.js';
+import {
+  TENANT_ROLES,
+  TENANT_ROLE_PERMISSIONS,
+  TENANT_PERMISSIONS,
+  PAPER_FULL_ACCESS,
+  PUBLISHED_STATUSES,
+  roleCan,
+  rolesWith,
+  PLATFORM_ROLES,
+  PLATFORM_PERMISSIONS,
+  DEFAULT_PLATFORM_ROLE_PERMISSIONS,
+  platformCan,
+  grantMatches,
+  RULE_FUNCTIONS,
+  renderRuleHelpers,
 } from '../../src/shared/permissions/index.js';
 
 const rulesText = readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8');
@@ -61,22 +78,55 @@ test('platform roles: the 8 staff roles exist and only hold catalogued permissio
 
 test('platform roles: no staff member can do anything outside their role (least privilege)', () => {
   // sensitive capabilities exist for super_admin only
-  const superOnly = ['staff.manage', 'staff.read', 'users.impersonate', 'moderation.access', 'users.delete', 'institutions.delete', 'plans.delete'];
+  const superOnly = [
+    'staff.manage',
+    'staff.read',
+    'users.impersonate',
+    'moderation.access',
+    'users.delete',
+    'institutions.delete',
+    'plans.delete',
+  ];
   for (const role of PLATFORM_ROLES.filter((r) => r !== 'super_admin')) {
     for (const p of superOnly) assert.equal(platformCan(role, p), false, `${role} must not have ${p}`);
   }
   for (const p of PLATFORM_PERMISSIONS) assert.equal(platformCan('super_admin', p), true);
 
   const expectNo = {
-    finance_admin: ['users.suspend', 'templates.publish', 'cms.write', 'system.write', 'security.write', 'ai.configure', 'backups.run'],
-    user_support_admin: ['payments.read', 'payments.refund', 'plans.write', 'templates.write', 'system.read', 'users.suspend', 'users.write'],
+    finance_admin: [
+      'users.suspend',
+      'templates.publish',
+      'cms.write',
+      'system.write',
+      'security.write',
+      'ai.configure',
+      'backups.run',
+    ],
+    user_support_admin: [
+      'payments.read',
+      'payments.refund',
+      'plans.write',
+      'templates.write',
+      'system.read',
+      'users.suspend',
+      'users.write',
+    ],
     template_manager: ['payments.read', 'users.read', 'cms.write', 'ai.read', 'system.read', 'analytics.revenue.read'],
     content_manager: ['users.read', 'payments.read', 'templates.write', 'system.write', 'ai.configure'],
     technical_admin: ['payments.refund', 'users.suspend', 'cms.write', 'templates.publish', 'plans.write'],
     analytics_manager: ['users.read', 'payments.read', 'templates.write', 'cms.write', 'system.write', 'audit.read'],
-    platform_admin: ['payments.refund', 'plans.write', 'system.write', 'staff.manage', 'backups.run', 'ai.configure', 'security.write'],
+    platform_admin: [
+      'payments.refund',
+      'plans.write',
+      'system.write',
+      'staff.manage',
+      'backups.run',
+      'ai.configure',
+      'security.write',
+    ],
   };
-  for (const [role, perms] of Object.entries(expectNo)) for (const p of perms) assert.equal(platformCan(role, p), false, `${role} must not have ${p}`);
+  for (const [role, perms] of Object.entries(expectNo))
+    for (const p of perms) assert.equal(platformCan(role, p), false, `${role} must not have ${p}`);
 
   const expectYes = {
     finance_admin: ['payments.refund', 'invoices.write', 'coupons.write', 'analytics.revenue.read'],
@@ -87,11 +137,20 @@ test('platform roles: no staff member can do anything outside their role (least 
     analytics_manager: ['analytics.users.read', 'analytics.ai.read'],
     platform_admin: ['users.suspend', 'institutions.suspend', 'support.assign'],
   };
-  for (const [role, perms] of Object.entries(expectYes)) for (const p of perms) assert.equal(platformCan(role, p), true, `${role} should have ${p}`);
+  for (const [role, perms] of Object.entries(expectYes))
+    for (const p of perms) assert.equal(platformCan(role, p), true, `${role} should have ${p}`);
 });
 
 test('every catalogued platform permission is granted to at least one non-super role, except the super-only ones', () => {
-  const superOnly = new Set(['staff.manage', 'staff.read', 'users.impersonate', 'moderation.access', 'users.delete', 'institutions.delete', 'plans.delete']);
+  const superOnly = new Set([
+    'staff.manage',
+    'staff.read',
+    'users.impersonate',
+    'moderation.access',
+    'users.delete',
+    'institutions.delete',
+    'plans.delete',
+  ]);
   for (const p of PLATFORM_PERMISSIONS) {
     if (superOnly.has(p)) continue;
     const holders = PLATFORM_ROLES.filter((r) => r !== 'super_admin' && platformCan(r, p));

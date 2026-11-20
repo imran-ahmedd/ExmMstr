@@ -24,7 +24,10 @@ export function collectAdvisories(audit) {
   for (const entry of Object.values(vulnerabilities)) {
     for (const via of entry.via || []) {
       if (typeof via === 'string') continue; // a transitive pointer to another package, not an advisory itself
-      const id = String(via.url || '').split('/').pop() || `source-${via.source}`;
+      const id =
+        String(via.url || '')
+          .split('/')
+          .pop() || `source-${via.source}`;
       if (!found.has(id)) {
         found.set(id, { id, name: via.name, severity: via.severity, title: via.title, url: via.url, range: via.range });
       }
@@ -77,11 +80,14 @@ export function formatReport(result) {
     lines.push(`Accepted exceptions (${result.accepted.length}):`);
     for (const a of result.accepted) lines.push(`${line(a)}\n      review by ${a.reviewBy}`);
   }
-  if (result.informational.length) lines.push(`Below the gate (${result.informational.length} lower-severity advisories): fix opportunistically.`);
-  if (result.stale.length) lines.push(`Stale baseline entries, remove them from security/audit-baseline.json: ${result.stale.join(', ')}`);
+  if (result.informational.length)
+    lines.push(`Below the gate (${result.informational.length} lower-severity advisories): fix opportunistically.`);
+  if (result.stale.length)
+    lines.push(`Stale baseline entries, remove them from security/audit-baseline.json: ${result.stale.join(', ')}`);
   if (result.failures.length) {
     lines.push(`\nFAILED - ${result.failures.length} advisory(ies) violate the policy:`);
-    for (const f of result.failures) lines.push(`${line(f)}\n      -> ${f.why}${f.reviewBy ? ` (review date was ${f.reviewBy})` : ''}`);
+    for (const f of result.failures)
+      lines.push(`${line(f)}\n      -> ${f.why}${f.reviewBy ? ` (review date was ${f.reviewBy})` : ''}`);
   } else {
     lines.push('\nAudit gate passed.');
   }
@@ -100,7 +106,11 @@ function runCli() {
   if (fileIdx !== -1) {
     raw = readFileSync(args[fileIdx + 1], 'utf8');
   } else {
-    const r = spawnSync('npm', ['audit', '--omit=dev', '--json'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    const r = spawnSync('npm', ['audit', '--omit=dev', '--json'], {
+      cwd: root,
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    });
     raw = r.stdout; // npm audit exits non-zero when it finds something; the JSON is still on stdout
   }
 
@@ -111,7 +121,8 @@ function runCli() {
     audit = null;
   }
   if (!audit || audit.error || !audit.vulnerabilities) {
-    const detail = audit && audit.error ? `${audit.error.code || ''} ${audit.error.summary || ''}`.trim() : 'no parsable output';
+    const detail =
+      audit && audit.error ? `${audit.error.code || ''} ${audit.error.summary || ''}`.trim() : 'no parsable output';
     console.error(`Audit could not run (${detail}).`);
     process.exit(allowUnavailable ? 0 : 2); // fail closed in CI
   }

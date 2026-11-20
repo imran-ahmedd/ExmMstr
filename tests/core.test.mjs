@@ -14,7 +14,15 @@ import { newSection } from '../src/legacy/utils/paper.js';
 import { roleCan } from '../src/legacy/constants/roles.js';
 
 const opt = (id, t) => ({ id, content: docFromText(t) });
-const mcq = (id, marks = 1) => ({ id, type: 'mcq', marks, body: { stem: docFromText(`Q ${id}`), options: [opt('a', 'one'), opt('b', 'two'), opt('c', 'three'), { ...opt('d', 'all'), fixed: true }] } });
+const mcq = (id, marks = 1) => ({
+  id,
+  type: 'mcq',
+  marks,
+  body: {
+    stem: docFromText(`Q ${id}`),
+    options: [opt('a', 'one'), opt('b', 'two'), opt('c', 'three'), { ...opt('d', 'all'), fixed: true }],
+  },
+});
 
 test('numbering styles', () => {
   assert.equal(formatIndex(3, 'bn'), '৩');
@@ -26,7 +34,25 @@ test('numbering styles', () => {
 });
 
 test('rich text: text, html escaping, empties', () => {
-  const doc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '<b>x</b> & y', marks: [{ type: 'bold' }, { type: 'textStyle', attrs: { color: '#ff0000', fontFamily: '"Noto Serif Bengali"' } }] }] }, { type: 'paragraph', content: [{ type: 'mathInline', attrs: { latex: 'x^2' } }] }] };
+  const doc = {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [
+          {
+            type: 'text',
+            text: '<b>x</b> & y',
+            marks: [
+              { type: 'bold' },
+              { type: 'textStyle', attrs: { color: '#ff0000', fontFamily: '"Noto Serif Bengali"' } },
+            ],
+          },
+        ],
+      },
+      { type: 'paragraph', content: [{ type: 'mathInline', attrs: { latex: 'x^2' } }] },
+    ],
+  };
   const html = docToHtml(doc);
   assert.ok(html.includes('&lt;b&gt;x&lt;/b&gt; &amp; y'));
   assert.ok(!html.includes('<b>x'));
@@ -43,41 +69,78 @@ test('rich text: text, html escaping, empties', () => {
 
 test('marks: per type and computed totals', () => {
   assert.equal(questionMarks(mcq('1', 2)), 2);
-  const cq = { id: 'c', type: 'cq', body: { stimulus: docFromText('s'), subs: [1, 2, 3, 4].map((m) => ({ id: `s${m}`, label: 'ক', content: docFromText('x'), marks: m })) } };
+  const cq = {
+    id: 'c',
+    type: 'cq',
+    body: {
+      stimulus: docFromText('s'),
+      subs: [1, 2, 3, 4].map((m) => ({ id: `s${m}`, label: 'ক', content: docFromText('x'), marks: m })),
+    },
+  };
   assert.equal(questionMarks(cq), 10);
-  assert.equal(questionMarks({ type: 'fill', body: { text: docFromText('A ____ and ____ b'), marksPerBlank: 0.5 } }), 1);
+  assert.equal(
+    questionMarks({ type: 'fill', body: { text: docFromText('A ____ and ____ b'), marksPerBlank: 0.5 } }),
+    1,
+  );
   assert.equal(questionMarks({ type: 'matching', body: { left: [{}, {}, {}], marksPerPair: 2 } }), 6);
-  assert.equal(questionMarks({ type: 'short', marks: 9, body: { stem: docFromText('x'), parts: [{ marks: 1 }, { marks: 2 }] } }), 3);
+  assert.equal(
+    questionMarks({ type: 'short', marks: 9, body: { stem: docFromText('x'), parts: [{ marks: 1 }, { marks: 2 }] } }),
+    3,
+  );
   assert.equal(questionMarks({ type: 'short', marks: 4, body: { stem: docFromText('x'), parts: [] } }), 4);
 });
 
 test('section rules: answer any N with mandatory questions', () => {
   const items = {};
   const ids = [];
-  for (let i = 0; i < 6; i++) { const q = { ...mcq(`q${i}`, 5), optional: i > 0 }; items[q.id] = q; ids.push(q.id); }
+  for (let i = 0; i < 6; i++) {
+    const q = { ...mcq(`q${i}`, 5), optional: i > 0 };
+    items[q.id] = q;
+    ids.push(q.id);
+  }
   const s = newSection({ itemIds: ids, answerRule: { mode: 'choice', count: 4 } });
   const sum = sectionSummary(s, items);
   assert.equal(sum.answerCount, 4);
   assert.equal(sum.marks, 20);
   assert.equal(sum.available, 30);
-  assert.equal(sectionSummary({ ...s, answerRule: { mode: 'choice', count: 9 } }, items).issues.some((i) => i.code === 'choice_exceeds'), true);
+  assert.equal(
+    sectionSummary({ ...s, answerRule: { mode: 'choice', count: 9 } }, items).issues.some(
+      (i) => i.code === 'choice_exceeds',
+    ),
+    true,
+  );
   items.q1 = { ...items.q1, marks: 3 };
-  assert.equal(sectionSummary(s, items).issues.some((i) => i.code === 'unequal_optional'), true);
+  assert.equal(
+    sectionSummary(s, items).issues.some((i) => i.code === 'unequal_optional'),
+    true,
+  );
 });
 
 test('paper summary validates totals and questions', () => {
   const items = { a: mcq('a', 1), b: mcq('b', 1) };
-  const paper = { title: 't', info: { fullMarks: '5', passMarks: '2' }, sections: [newSection({ itemIds: ['a', 'b'] })] };
+  const paper = {
+    title: 't',
+    info: { fullMarks: '5', passMarks: '2' },
+    sections: [newSection({ itemIds: ['a', 'b'] })],
+  };
   const sum = paperSummary(paper, items);
   assert.equal(sum.total, 2);
   assert.ok(sum.issues.some((i) => i.code === 'total_mismatch'));
   assert.equal(paperSummary({ ...paper, info: { fullMarks: '2' } }, items).errors, 0);
-  assert.ok(validateQuestion({ type: 'mcq', marks: 1, body: { stem: emptyDoc(), options: [opt('a', 'x')] } }).some((i) => i.code === 'empty_question'));
-  assert.ok(paperSummary({ ...paper, info: { fullMarks: '2' } }, items, {}).issues.some((i) => i.code === 'mcq_no_answer'));
+  assert.ok(
+    validateQuestion({ type: 'mcq', marks: 1, body: { stem: emptyDoc(), options: [opt('a', 'x')] } }).some(
+      (i) => i.code === 'empty_question',
+    ),
+  );
+  assert.ok(
+    paperSummary({ ...paper, info: { fullMarks: '2' } }, items, {}).issues.some((i) => i.code === 'mcq_no_answer'),
+  );
 });
 
 test('bulk MCQ parser: english and bengali', () => {
-  const en = parseBulkMcq('1. What is 2+2?\nA. 3\nB. 4\nC. 5\nD. 6\nAnswer: B\nExplanation: Basic sum.\n\n2. Capital of France?\nA) Paris\nB) Rome\nAnswer: A');
+  const en = parseBulkMcq(
+    '1. What is 2+2?\nA. 3\nB. 4\nC. 5\nD. 6\nAnswer: B\nExplanation: Basic sum.\n\n2. Capital of France?\nA) Paris\nB) Rome\nAnswer: A',
+  );
   assert.equal(en.length, 2);
   assert.equal(en[0].options.length, 4);
   assert.deepEqual(en[0].answers, ['B']);
@@ -111,14 +174,22 @@ test('table import: mapping, mcq, cq and error report', () => {
   assert.equal(valid[0].question.subject, 'Science');
   assert.equal(valid[1].question.type, 'broad');
   assert.equal(errors[0].rowNo, 3);
-  const cq = rowsToQuestions([['cq', 'Stimulus text', 'a?', 'b?', 'c?', 'd?']], { type: 0, stimulus: 1, sub1: 2, sub2: 3, sub3: 4, sub4: 5 }, {});
+  const cq = rowsToQuestions(
+    [['cq', 'Stimulus text', 'a?', 'b?', 'c?', 'd?']],
+    { type: 0, stimulus: 1, sub1: 2, sub2: 3, sub3: 4, sub4: 5 },
+    {},
+  );
   assert.equal(questionMarks(cq.valid[0].question), 10);
 });
 
 test('sets: shuffle keeps marks, ids, answers and fixed options', () => {
   const items = {};
   const ids = [];
-  for (let i = 0; i < 10; i++) { const q = mcq(`q${i}`, 1); items[q.id] = q; ids.push(q.id); }
+  for (let i = 0; i < 10; i++) {
+    const q = mcq(`q${i}`, 1);
+    items[q.id] = q;
+    ids.push(q.id);
+  }
   const keys = Object.fromEntries(ids.map((id) => [id, { correct: ['b'] }]));
   const base = { paper: { title: 'x', info: {}, sections: [newSection({ itemIds: ids })] }, items, keys };
   const a = generateSet(base, { label: setLabel(0), seed: 's1' });
@@ -133,7 +204,10 @@ test('sets: shuffle keeps marks, ids, answers and fixed options', () => {
     assert.deepEqual(q.body.options.map((o) => o.id).sort(), ['a', 'b', 'c', 'd']);
   }
   assert.equal(a.paper.setLabel, 'A');
-  assert.deepEqual(base.items.q0.body.options.map((o) => o.id), ['a', 'b', 'c', 'd']); // base untouched
+  assert.deepEqual(
+    base.items.q0.body.options.map((o) => o.id),
+    ['a', 'b', 'c', 'd'],
+  ); // base untouched
 });
 
 test('latex to text', () => {
@@ -164,7 +238,11 @@ test('paper model: numbering, continuation, key mode', () => {
   assert.equal(first[0].k, 'stem');
   assert.equal(first[1].k, 'options');
   assert.equal(first[1].items[1].label, 'খ.');
-  const keys = Object.fromEntries(Object.values(items).filter((q) => q.type === 'mcq').map((q) => [q.id, { correct: [q.body.options[1].id] }]));
+  const keys = Object.fromEntries(
+    Object.values(items)
+      .filter((q) => q.type === 'mcq')
+      .map((q) => [q.id, { correct: [q.body.options[1].id] }]),
+  );
   const km = buildPaperModel({ paper, items, keys, mode: 'key' });
   assert.equal(km.sections[0].qs[0].blocks[0].text, 'খ');
   assert.equal(km.sections[2].qs[0].blocks[1].k, 'note');

@@ -4,17 +4,34 @@ import { readFileSync } from 'node:fs';
 
 // ---- minimal browser stand-ins for printExport.js (it only needs localStorage + window.open)
 class FakeStorage {
-  constructor() { this.m = new Map(); }
-  get length() { return this.m.size; }
-  key(i) { return [...this.m.keys()][i] ?? null; }
-  getItem(k) { return this.m.has(k) ? this.m.get(k) : null; }
-  setItem(k, v) { this.m.set(k, String(v)); }
-  removeItem(k) { this.m.delete(k); }
+  constructor() {
+    this.m = new Map();
+  }
+  get length() {
+    return this.m.size;
+  }
+  key(i) {
+    return [...this.m.keys()][i] ?? null;
+  }
+  getItem(k) {
+    return this.m.has(k) ? this.m.get(k) : null;
+  }
+  setItem(k, v) {
+    this.m.set(k, String(v));
+  }
+  removeItem(k) {
+    this.m.delete(k);
+  }
 }
 const install = (opener = () => ({})) => {
   const ls = new FakeStorage();
   Object.defineProperty(globalThis, 'localStorage', { value: ls, configurable: true, writable: true });
-  globalThis.window = { open: (...a) => { globalThis.window.lastOpen = a; return opener(...a); } };
+  globalThis.window = {
+    open: (...a) => {
+      globalThis.window.lastOpen = a;
+      return opener(...a);
+    },
+  };
   return ls;
 };
 let n = 0;
@@ -42,7 +59,11 @@ test('print payload: a reloaded tab, an expired payload and malformed ids all ge
   const k = new URL(globalThis.window.lastOpen[0], 'http://x').searchParams.get('k');
   m.readPrintPayload(k);
   const reloaded = await freshModule(); // module state is lost on reload
-  assert.equal(reloaded.readPrintPayload(k), null, 'reloading the print tab shows the expired state instead of resurrecting the keys');
+  assert.equal(
+    reloaded.readPrintPayload(k),
+    null,
+    'reloading the print tab shows the expired state instead of resurrecting the keys',
+  );
 
   ls.setItem('em-print-old', JSON.stringify({ paper: {}, t: Date.now() - 11 * 60 * 1000 }));
   assert.equal((await freshModule()).readPrintPayload('em-print-old'), null, 'older than 10 minutes');
@@ -52,7 +73,8 @@ test('print payload: a reloaded tab, an expired payload and malformed ids all ge
   ls.setItem('em-print-bad', '{not json');
   assert.equal((await freshModule()).readPrintPayload('em-print-bad'), null);
   const m2 = await freshModule();
-  for (const bad of [null, undefined, '', 'em-institution', 'other-key', 'em-print']) assert.equal(m2.readPrintPayload(bad), null, String(bad));
+  for (const bad of [null, undefined, '', 'em-institution', 'other-key', 'em-print'])
+    assert.equal(m2.readPrintPayload(bad), null, String(bad));
   ls.setItem('em-institution', 'inst1');
   assert.equal(m2.readPrintPayload('em-institution'), null);
   assert.equal(ls.getItem('em-institution'), 'inst1', 'unrelated keys are never touched');
@@ -92,8 +114,23 @@ import bn from '../src/legacy/i18n/bn.js';
 import { QUOTA_MESSAGE, isQuotaMessage, isQuotaError } from '../src/legacy/utils/firebaseErrors.js';
 
 test('free quota: Firestore "Quota exceeded" errors are recognised and have a Bengali translation', () => {
-  for (const m of ['Quota exceeded.', 'quota exceeded', 'resource-exhausted', 'FirebaseError: Resource exhausted', '8 RESOURCE_EXHAUSTED: Quota exceeded']) assert.equal(isQuotaMessage(m), true, m);
-  for (const m of ['permission-denied', 'Missing or insufficient permissions.', '', null, undefined, 'The quota page is empty']) assert.equal(isQuotaMessage(m), false, String(m));
+  for (const m of [
+    'Quota exceeded.',
+    'quota exceeded',
+    'resource-exhausted',
+    'FirebaseError: Resource exhausted',
+    '8 RESOURCE_EXHAUSTED: Quota exceeded',
+  ])
+    assert.equal(isQuotaMessage(m), true, m);
+  for (const m of [
+    'permission-denied',
+    'Missing or insufficient permissions.',
+    '',
+    null,
+    undefined,
+    'The quota page is empty',
+  ])
+    assert.equal(isQuotaMessage(m), false, String(m));
   assert.equal(isQuotaError({ code: 'resource-exhausted' }), true);
   assert.equal(isQuotaError({ code: 'firestore/resource-exhausted' }), true);
   assert.equal(isQuotaError({ code: 'x', message: 'Quota exceeded.' }), true);
@@ -101,5 +138,9 @@ test('free quota: Firestore "Quota exceeded" errors are recognised and have a Be
   assert.equal(isQuotaError(null), false);
   assert.ok(bn[QUOTA_MESSAGE] && bn[QUOTA_MESSAGE].includes('দৈনিক'), 'Bengali text exists for the quota message');
   const toast = readFileSync(new URL('../src/legacy/components/common/Toast.jsx', import.meta.url), 'utf8');
-  assert.match(toast, /isQuotaMessage\(t\) \? tr\(QUOTA_MESSAGE\)/, 'the Toast shows the friendly message for quota errors');
+  assert.match(
+    toast,
+    /isQuotaMessage\(t\) \? tr\(QUOTA_MESSAGE\)/,
+    'the Toast shows the friendly message for quota errors',
+  );
 });

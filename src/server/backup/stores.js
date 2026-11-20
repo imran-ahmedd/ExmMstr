@@ -9,7 +9,9 @@ import path from 'node:path';
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 export class DirStore {
-  constructor(dir) { this.dir = dir; }
+  constructor(dir) {
+    this.dir = dir;
+  }
   #file(name) {
     if (!SAFE_NAME.test(name) || name.includes('..')) throw new Error(`Unsafe file name: ${name}`);
     return path.join(this.dir, name);
@@ -23,7 +25,8 @@ export class DirStore {
     const ws = createWriteStream(tmp);
     try {
       for await (const c of chunks) {
-        hash.update(c); bytes += c.length;
+        hash.update(c);
+        bytes += c.length;
         if (!ws.write(c)) await once(ws, 'drain');
       }
       await new Promise((resolve, reject) => ws.end((e) => (e ? reject(e) : resolve())));
@@ -35,9 +38,29 @@ export class DirStore {
     }
     return { bytes, sha256: hash.digest('hex') };
   }
-  get(name) { return createReadStream(this.#file(name)); }
-  async exists(name) { try { await stat(this.#file(name)); return true; } catch { return false; } }
-  async readJson(name) { return JSON.parse(await readFile(this.#file(name), 'utf8')); }
-  async writeJson(name, obj) { await mkdir(this.dir, { recursive: true }); await writeFile(this.#file(name), `${JSON.stringify(obj, null, 2)}\n`); }
-  async list() { try { return (await readdir(this.dir)).sort(); } catch { return []; } }
+  get(name) {
+    return createReadStream(this.#file(name));
+  }
+  async exists(name) {
+    try {
+      await stat(this.#file(name));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  async readJson(name) {
+    return JSON.parse(await readFile(this.#file(name), 'utf8'));
+  }
+  async writeJson(name, obj) {
+    await mkdir(this.dir, { recursive: true });
+    await writeFile(this.#file(name), `${JSON.stringify(obj, null, 2)}\n`);
+  }
+  async list() {
+    try {
+      return (await readdir(this.dir)).sort();
+    } catch {
+      return [];
+    }
+  }
 }

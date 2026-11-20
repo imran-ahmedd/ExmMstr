@@ -2,11 +2,28 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { collectAdvisories, evaluateAudit, formatReport } from '../../scripts/audit-gate.mjs';
 
-const adv = (id, name, severity, extra = {}) => ({ source: Math.floor(Math.random() * 1e7), name, dependency: name, title: `${name} problem`, url: `https://github.com/advisories/${id}`, severity, range: '<1.0.0', ...extra });
+const adv = (id, name, severity, extra = {}) => ({
+  source: Math.floor(Math.random() * 1e7),
+  name,
+  dependency: name,
+  title: `${name} problem`,
+  url: `https://github.com/advisories/${id}`,
+  severity,
+  range: '<1.0.0',
+  ...extra,
+});
 // Same shape as `npm audit --json`: one entry per package, `via` mixes advisory objects and names of other packages.
 const audit = (...entries) => ({ vulnerabilities: Object.fromEntries(entries) });
 const NOW = Date.parse('2026-11-18T00:00:00Z');
-const exception = (id, over = {}) => ({ id, package: 'x', severity: 'high', reason: 'not reachable', plan: 'upgrade in 2.6', reviewBy: '2027-01-31', ...over });
+const exception = (id, over = {}) => ({
+  id,
+  package: 'x',
+  severity: 'high',
+  reason: 'not reachable',
+  plan: 'upgrade in 2.6',
+  reviewBy: '2027-01-31',
+  ...over,
+});
 
 test('collectAdvisories dedupes by advisory id and ignores package-name pointers', () => {
   const a = adv('GHSA-aaaa-aaaa-aaaa', 'undici', 'high');
@@ -22,33 +39,53 @@ test('a high advisory that is not accepted fails the gate', () => {
 });
 
 test('an accepted high advisory passes while its review date is in the future', () => {
-  const r = evaluateAudit(audit(['pkg', { via: [adv('GHSA-ok01-ok01-ok01', 'pkg', 'high')] }]), { accepted: [exception('GHSA-ok01-ok01-ok01')] }, NOW);
+  const r = evaluateAudit(
+    audit(['pkg', { via: [adv('GHSA-ok01-ok01-ok01', 'pkg', 'high')] }]),
+    { accepted: [exception('GHSA-ok01-ok01-ok01')] },
+    NOW,
+  );
   assert.equal(r.ok, true);
   assert.equal(r.accepted.length, 1);
 });
 
 test('an accepted advisory fails again once its review date has passed', () => {
-  const r = evaluateAudit(audit(['pkg', { via: [adv('GHSA-old1-old1-old1', 'pkg', 'high')] }]), { accepted: [exception('GHSA-old1-old1-old1', { reviewBy: '2026-11-17' })] }, NOW);
+  const r = evaluateAudit(
+    audit(['pkg', { via: [adv('GHSA-old1-old1-old1', 'pkg', 'high')] }]),
+    { accepted: [exception('GHSA-old1-old1-old1', { reviewBy: '2026-11-17' })] },
+    NOW,
+  );
   assert.equal(r.ok, false);
   assert.equal(r.failures[0].why, 'EXCEPTION_EXPIRED');
 });
 
 test('an exception without a reason, plan or review date does not count', () => {
   for (const missing of ['reason', 'plan', 'reviewBy']) {
-    const r = evaluateAudit(audit(['pkg', { via: [adv('GHSA-inc1-inc1-inc1', 'pkg', 'high')] }]), { accepted: [exception('GHSA-inc1-inc1-inc1', { [missing]: '' })] }, NOW);
+    const r = evaluateAudit(
+      audit(['pkg', { via: [adv('GHSA-inc1-inc1-inc1', 'pkg', 'high')] }]),
+      { accepted: [exception('GHSA-inc1-inc1-inc1', { [missing]: '' })] },
+      NOW,
+    );
     assert.equal(r.ok, false, `missing ${missing}`);
     assert.equal(r.failures[0].why, 'EXCEPTION_INCOMPLETE');
   }
 });
 
 test('a critical advisory can never be accepted', () => {
-  const r = evaluateAudit(audit(['pkg', { via: [adv('GHSA-crit-crit-crit', 'pkg', 'critical')] }]), { accepted: [exception('GHSA-crit-crit-crit', { severity: 'critical' })] }, NOW);
+  const r = evaluateAudit(
+    audit(['pkg', { via: [adv('GHSA-crit-crit-crit', 'pkg', 'critical')] }]),
+    { accepted: [exception('GHSA-crit-crit-crit', { severity: 'critical' })] },
+    NOW,
+  );
   assert.equal(r.ok, false);
   assert.equal(r.failures[0].why, 'CRITICAL_NEVER_ACCEPTED');
 });
 
 test('moderate and low advisories are below the gate; baseline entries that no longer apply are reported as stale', () => {
-  const r = evaluateAudit(audit(['pkg', { via: [adv('GHSA-mod1-mod1-mod1', 'pkg', 'moderate'), adv('GHSA-low1-low1-low1', 'pkg', 'low')] }]), { accepted: [exception('GHSA-gone-gone-gone')] }, NOW);
+  const r = evaluateAudit(
+    audit(['pkg', { via: [adv('GHSA-mod1-mod1-mod1', 'pkg', 'moderate'), adv('GHSA-low1-low1-low1', 'pkg', 'low')] }]),
+    { accepted: [exception('GHSA-gone-gone-gone')] },
+    NOW,
+  );
   assert.equal(r.ok, true);
   assert.equal(r.informational.length, 2);
   assert.deepEqual(r.stale, ['GHSA-gone-gone-gone']);
@@ -56,7 +93,11 @@ test('moderate and low advisories are below the gate; baseline entries that no l
 });
 
 test('failOn can be tightened to moderate', () => {
-  const r = evaluateAudit(audit(['pkg', { via: [adv('GHSA-mod2-mod2-mod2', 'pkg', 'moderate')] }]), { failOn: 'moderate', accepted: [] }, NOW);
+  const r = evaluateAudit(
+    audit(['pkg', { via: [adv('GHSA-mod2-mod2-mod2', 'pkg', 'moderate')] }]),
+    { failOn: 'moderate', accepted: [] },
+    NOW,
+  );
   assert.equal(r.ok, false);
 });
 

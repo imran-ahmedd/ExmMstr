@@ -10,7 +10,14 @@ const getHeader = (headers, name) => {
   return k ? headers[k] : null;
 };
 
-const originOf = (v) => { try { const u = new URL(v); return `${u.protocol}//${u.host}`; } catch { return null; } };
+const originOf = (v) => {
+  try {
+    const u = new URL(v);
+    return `${u.protocol}//${u.host}`;
+  } catch {
+    return null;
+  }
+};
 
 export function checkCsrf({ method, headers, allowedOrigins = [], requireHeader = true }) {
   if (!MUTATING_METHODS.has(String(method).toUpperCase())) return { ok: true };
@@ -19,7 +26,8 @@ export function checkCsrf({ method, headers, allowedOrigins = [], requireHeader 
   const claimed = origin && origin !== 'null' ? origin : origin === 'null' ? null : referer ? originOf(referer) : null;
   if (!claimed) return { ok: false, reason: 'MISSING_ORIGIN' };
   const normalized = originOf(claimed);
-  if (!normalized || !allowedOrigins.map(originOf).includes(normalized)) return { ok: false, reason: 'ORIGIN_NOT_ALLOWED' };
+  if (!normalized || !allowedOrigins.map(originOf).includes(normalized))
+    return { ok: false, reason: 'ORIGIN_NOT_ALLOWED' };
   if (requireHeader && getHeader(headers, CSRF_HEADER) !== '1') return { ok: false, reason: 'MISSING_CSRF_HEADER' };
   return { ok: true };
 }

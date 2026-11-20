@@ -13,7 +13,8 @@ const b64u = (buf) => Buffer.from(buf).toString('base64url');
 const fromB64u = (s) => Buffer.from(s, 'base64url');
 
 function deriveKey(secret, kid) {
-  if (typeof secret !== 'string' || secret.length < MIN_SECRET_LENGTH) throw new VaultError(`Vault secret for "${kid}" must be at least ${MIN_SECRET_LENGTH} characters`);
+  if (typeof secret !== 'string' || secret.length < MIN_SECRET_LENGTH)
+    throw new VaultError(`Vault secret for "${kid}" must be at least ${MIN_SECRET_LENGTH} characters`);
   return Buffer.from(hkdfSync('sha256', Buffer.from(secret), Buffer.alloc(0), Buffer.from(`em-vault-v1:${kid}`), 32));
 }
 

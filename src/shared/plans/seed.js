@@ -4,7 +4,15 @@
 // screens to edit; they never reduce what a plan could already do.
 import { TIER_IDS } from './tiers.js';
 
-const FEATURES_BASE = { customTemplates: true, collaboration: true, advancedAnalytics: false, messaging: false, apiAccess: false, whiteLabel: false, prioritySupport: false };
+const FEATURES_BASE = {
+  customTemplates: true,
+  collaboration: true,
+  advancedAnalytics: false,
+  messaging: false,
+  apiAccess: false,
+  whiteLabel: false,
+  prioritySupport: false,
+};
 
 const mk = (id, name, price, limits, features = {}) => ({
   id,
@@ -20,11 +28,41 @@ const mk = (id, name, price, limits, features = {}) => ({
 });
 
 export const PLAN_SEED = {
-  free: mk('free', { en: 'Free', bn: 'ফ্রি' }, 0, { users: 3, papers: 5, questions: 100, aiCredits: 5, exportsPerMonth: 10 }),
-  starter: mk('starter', { en: 'Starter', bn: 'স্টার্টার' }, 500, { users: 10, papers: 50, questions: 1000, aiCredits: 50, exportsPerMonth: 100 }, { messaging: true }),
-  professional: mk('professional', { en: 'Professional', bn: 'প্রফেশনাল' }, 1500, { users: 30, papers: 300, questions: 10000, aiCredits: 300, exportsPerMonth: 1000 }, { messaging: true, advancedAnalytics: true }),
-  institution: mk('institution', { en: 'Institution', bn: 'ইনস্টিটিউশন' }, 4000, { users: 150, papers: -1, questions: -1, aiCredits: 1500, exportsPerMonth: -1 }, { messaging: true, advancedAnalytics: true, prioritySupport: true }),
-  enterprise: mk('enterprise', { en: 'Enterprise', bn: 'এন্টারপ্রাইজ' }, null, { users: -1, papers: -1, questions: -1, aiCredits: -1, exportsPerMonth: -1 }, { messaging: true, advancedAnalytics: true, prioritySupport: true, apiAccess: true, whiteLabel: true }),
+  free: mk('free', { en: 'Free', bn: 'ফ্রি' }, 0, {
+    users: 3,
+    papers: 5,
+    questions: 100,
+    aiCredits: 5,
+    exportsPerMonth: 10,
+  }),
+  starter: mk(
+    'starter',
+    { en: 'Starter', bn: 'স্টার্টার' },
+    500,
+    { users: 10, papers: 50, questions: 1000, aiCredits: 50, exportsPerMonth: 100 },
+    { messaging: true },
+  ),
+  professional: mk(
+    'professional',
+    { en: 'Professional', bn: 'প্রফেশনাল' },
+    1500,
+    { users: 30, papers: 300, questions: 10000, aiCredits: 300, exportsPerMonth: 1000 },
+    { messaging: true, advancedAnalytics: true },
+  ),
+  institution: mk(
+    'institution',
+    { en: 'Institution', bn: 'ইনস্টিটিউশন' },
+    4000,
+    { users: 150, papers: -1, questions: -1, aiCredits: 1500, exportsPerMonth: -1 },
+    { messaging: true, advancedAnalytics: true, prioritySupport: true },
+  ),
+  enterprise: mk(
+    'enterprise',
+    { en: 'Enterprise', bn: 'এন্টারপ্রাইজ' },
+    null,
+    { users: -1, papers: -1, questions: -1, aiCredits: -1, exportsPerMonth: -1 },
+    { messaging: true, advancedAnalytics: true, prioritySupport: true, apiAccess: true, whiteLabel: true },
+  ),
 };
 
 export const PLAN_SEED_LIST = TIER_IDS.map((id) => PLAN_SEED[id]);

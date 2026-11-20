@@ -5,16 +5,39 @@ import { randomBytes } from 'node:crypto';
 export const generateNonce = () => randomBytes(16).toString('base64');
 
 const FIREBASE_CONNECT = [
-  'https://firestore.googleapis.com', 'https://identitytoolkit.googleapis.com', 'https://securetoken.googleapis.com',
-  'https://www.googleapis.com', 'https://firebaseinstallations.googleapis.com',
+  'https://firestore.googleapis.com',
+  'https://identitytoolkit.googleapis.com',
+  'https://securetoken.googleapis.com',
+  'https://www.googleapis.com',
+  'https://firebaseinstallations.googleapis.com',
 ];
 
 export function buildCsp({
-  nonce, isDev = false, connectSrc = [], imgHosts = ['https:'], frameSrc = [], reportUri = null, legacyDirectAi = false, cloudinary = true,
+  nonce,
+  isDev = false,
+  connectSrc = [],
+  imgHosts = ['https:'],
+  frameSrc = [],
+  reportUri = null,
+  legacyDirectAi = false,
+  cloudinary = true,
 } = {}) {
-  if (!nonce || !/^[A-Za-z0-9+/=_-]{16,}$/.test(nonce)) throw new Error('A random nonce of at least 16 base64 characters is required');
-  const connect = ["'self'", ...FIREBASE_CONNECT, ...(cloudinary ? ['https://api.cloudinary.com'] : []), ...(legacyDirectAi ? ['https://generativelanguage.googleapis.com'] : []), ...connectSrc];
-  const script = ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'", 'https://apis.google.com', ...(isDev ? ["'unsafe-eval'"] : [])]; // host list is only a fallback for browsers without strict-dynamic
+  if (!nonce || !/^[A-Za-z0-9+/=_-]{16,}$/.test(nonce))
+    throw new Error('A random nonce of at least 16 base64 characters is required');
+  const connect = [
+    "'self'",
+    ...FIREBASE_CONNECT,
+    ...(cloudinary ? ['https://api.cloudinary.com'] : []),
+    ...(legacyDirectAi ? ['https://generativelanguage.googleapis.com'] : []),
+    ...connectSrc,
+  ];
+  const script = [
+    "'self'",
+    `'nonce-${nonce}'`,
+    "'strict-dynamic'",
+    'https://apis.google.com',
+    ...(isDev ? ["'unsafe-eval'"] : []),
+  ]; // host list is only a fallback for browsers without strict-dynamic
   const d = {
     'default-src': ["'self'"],
     'script-src': script,
