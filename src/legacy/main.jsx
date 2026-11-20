@@ -1,26 +1,12 @@
+// Entry point of the legacy Vite build (the rollback target while the Next.js shell is signed off).
+// The provider tree and start-up live in bootstrap.jsx, shared with the Next.js shell.
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
-import App from './App.jsx';
-import ErrorBoundary from './components/common/ErrorBoundary.jsx';
-import { I18nProvider } from './i18n/index.jsx';
-import { ToastProvider } from './components/common/Toast.jsx';
-import { ConfirmProvider } from './components/common/Confirm.jsx';
-import { registerServiceWorker } from './pwa/register.js';
-import './pwa/install.js'; // starts listening for the browser's install prompt right away
+import LegacyBootstrap from './bootstrap.jsx';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <ErrorBoundary>
-      <I18nProvider>
-        <ToastProvider>
-          <ConfirmProvider>
-            <App />
-          </ConfirmProvider>
-        </ToastProvider>
-      </I18nProvider>
-    </ErrorBoundary>
+    <LegacyBootstrap />
   </React.StrictMode>,
 );
-
-registerServiceWorker();

@@ -40,8 +40,16 @@ jobs:
         run: npm test
       - name: Bundle check (syntax and import graph of the app)
         run: npm run check
-      - name: Production build (Vite legacy build; the Next.js build joins in work package 2.2)
+      - name: Production build, legacy Vite app (also what the GitHub Pages workflow publishes)
         run: npm run build
+      - name: Production build, Next.js shell
+        run: npm run build:next
+      # The parity suite starts both builds and drives a real Chromium: same screens, guards, history, theme/language, PWA files, and the
+      # offline behaviour of the service worker (the server is stopped for real). Playwright's version is pinned in package.json.
+      - name: Install the browser for the end-to-end tests
+        run: npx playwright install --with-deps chromium
+      - name: End-to-end parity and offline tests (legacy Vite build vs Next.js shell)
+        run: npm run test:e2e
 
   audit:
     name: Dependency audit gate
