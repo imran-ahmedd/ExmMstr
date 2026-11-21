@@ -51,6 +51,33 @@ jobs:
       - name: End-to-end parity and offline tests (legacy Vite build vs Next.js shell)
         run: npm run test:e2e
 
+  # Characterization of firestore.rules on the real Firestore emulator (tests/rules, docs/phase-2/02-RULES-CHARACTERIZATION.md).
+  # The emulator program is downloaded by firebase-tools on first use and cached. firebase-tools is run through npx at a pinned version
+  # so its large dependency tree stays out of package.json and out of the audit gate.
+  rules:
+    name: Firestore rules (emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      # The Firestore emulator needs a recent JDK. JDK 21 is preinstalled on the runner image; no extra action to trust or pin.
+      - name: Use the preinstalled JDK 21
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - name: Cache the Firestore emulator download
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firestore-emulator-${{ runner.os }}-firebase-tools-15.37.0
+      - name: Characterize firestore.rules on the emulator
+        run: npx --yes firebase-tools@15.37.0 emulators:exec --only firestore --project demo-exam-master "npm run test:rules"
+
   audit:
     name: Dependency audit gate
     runs-on: ubuntu-latest
