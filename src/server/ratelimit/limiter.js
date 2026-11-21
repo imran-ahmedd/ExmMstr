@@ -50,4 +50,10 @@ export const LIMIT_PRESETS = {
   payment: { limit: 5, windowMs: 60 * 1000 },
   upload: { limit: 30, windowMs: 60 * 1000 },
   message: { limit: 60, windowMs: 60 * 1000 },
+  // Per client address. A school shares one address among many students, so these are generous: the real protection against password
+  // guessing is Firebase Auth itself, which this endpoint only follows (it needs a valid, freshly issued ID token).
+  session: { limit: 60, windowMs: 60 * 1000 },
+  sessionRead: { limit: 300, windowMs: 60 * 1000 },
+  // Browser-sent security reports: anyone can post them, so they are capped hard.
+  report: { limit: 30, windowMs: 60 * 1000 },
 };

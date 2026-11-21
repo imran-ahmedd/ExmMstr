@@ -42,6 +42,21 @@ test('POLICY: Firebase Storage is never used (no SDK import, no upload helpers, 
   }
 });
 
+test("POLICY: the real Cloud Storage client is not installed (firebase-admin's optional dependency is replaced by an empty package)", () => {
+  // firebase-admin lists @google-cloud/storage as an OPTIONAL dependency of its storage module, which this project never loads.
+  // package.json "overrides" swaps it for an empty package so the real library is not installed at all.
+  const manifest = JSON.parse(text(path.join(ROOT, 'package.json')));
+  assert.equal(manifest.overrides?.['@google-cloud/storage'], 'npm:empty-npm-package@1.0.0');
+  const lock = JSON.parse(text(path.join(ROOT, 'package-lock.json')));
+  const copies = Object.entries(lock.packages).filter(([key]) => key.endsWith('node_modules/@google-cloud/storage'));
+  assert.ok(copies.length >= 1, 'the stand-in is present in the lockfile');
+  for (const [key, entry] of copies) {
+    assert.equal(entry.name, 'empty-npm-package', `${key} must be the empty stand-in, not the real client`);
+    assert.match(entry.integrity ?? '', /^sha512-/, `${key} is pinned by integrity hash`);
+  }
+  assert.equal(lock.packages['node_modules/teeny-request'], undefined, 'no HTTP client that only Cloud Storage needs');
+});
+
 test('POLICY: layering - shared code is isomorphic, server code never reaches the browser bundle', () => {
   const shared = code.filter((p) => rel(p).startsWith('src/shared/'));
   assert.ok(shared.length >= 8, 'shared modules exist');
@@ -53,12 +68,15 @@ test('POLICY: layering - shared code is isomorphic, server code never reaches th
         `${rel(p)} imports "${spec}" (shared code may only import relative modules and zod: no node:, firebase, react or next)`,
       );
   }
+  // Route handlers (src/app/api) and the request proxy (src/proxy.js) run only on the server, so they belong with src/server.
+  const isServerSide = (r) => r.startsWith('src/server/') || r.startsWith('src/app/api/') || r === 'src/proxy.js';
   const clientCode = code.filter(
-    (p) => rel(p).startsWith('src/') && !rel(p).startsWith('src/server/') && !rel(p).startsWith('src/shared/'),
+    (p) => rel(p).startsWith('src/') && !isServerSide(rel(p)) && !rel(p).startsWith('src/shared/'),
   );
+  assert.ok(clientCode.length > 20, 'the browser code is found (legacy app and Next shell)');
   for (const p of clientCode)
     assert.ok(!/from\s+['"][^'"]*\/server\//.test(text(p)), `${rel(p)} imports server-only code`);
-  for (const p of code.filter((p) => rel(p).startsWith('src/server/')))
+  for (const p of code.filter((p) => isServerSide(rel(p))))
     assert.ok(
       !/from\s+['"]react|from\s+['"]firebase\/(app|auth|firestore)['"]/.test(text(p)),
       `${rel(p)}: server modules must not depend on browser SDKs`,

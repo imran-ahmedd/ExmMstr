@@ -1,0 +1,183 @@
+// Server-only configuration, read from process.env by ONE function so it can be tested with a plain object.
+//
+// Rules this file enforces (docs/phase-2/03-SERVER-FOUNDATION.md):
+//   * secrets are wrapped in `Secret`, which prints as "[secret]" in logs, JSON and util.inspect;
+//   * nothing here is ever sent to the browser (src/server must not be imported by client code; ESLint enforces it);
+//   * a mis-set variable fails CLOSED with a message that names the variable but never prints its value;
+//   * the Firebase Auth emulator accepts UNSIGNED tokens, so emulator settings are refused in production.
+import { isIP } from 'node:net';
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+export class ServerConfigError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.name = 'ServerConfigError';
+    this.code = code;
+  }
+}
+
+export class Secret {
+  #value;
+  constructor(value) {
+    this.#value = value;
+  }
+  reveal() {
+    return this.#value;
+  }
+  toString() {
+    return '[secret]';
+  }
+  toJSON() {
+    return '[secret]';
+  }
+  [Symbol.for('nodejs.util.inspect.custom')]() {
+    return '[secret]';
+  }
+}
+
+const clean = (v) => (typeof v === 'string' ? v.trim() : '');
+
+/** "https://Exam.Example.com/path" -> "https://exam.example.com"; anything that is not http(s) -> ''. */
+export function normalizeOrigin(value) {
+  const v = clean(value);
+  if (!v) return '';
+  try {
+    const u = new URL(v);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+    return `${u.protocol}//${u.host}`;
+  } catch {
+    return '';
+  }
+}
+
+/** Environment variables often hold the PEM with literal "\n" sequences and surrounding quotes. */
+export function normalizePrivateKey(value) {
+  let v = clean(value);
+  if (!v) return '';
+  if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+  return v.replace(/\\n/g, '\n').trim();
+}
+
+const looksLikePem = (k) => /^-----BEGIN (RSA )?PRIVATE KEY-----[\s\S]+-----END (RSA )?PRIVATE KEY-----$/.test(k);
+
+const number = (v, fallback) => {
+  const n = Number(clean(v));
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+
+const EMULATOR_VARS = ['FIREBASE_AUTH_EMULATOR_HOST', 'FIRESTORE_EMULATOR_HOST', 'FIREBASE_EMULATOR_HUB'];
+
+/**
+ * @param {Record<string, string | undefined>} [source] process.env or a test object
+ */
+export function readServerEnv(source = process.env) {
+  const nodeEnv = ['production', 'development', 'test'].includes(source.NODE_ENV) ? source.NODE_ENV : 'development';
+  const production = nodeEnv === 'production';
+
+  const appOrigin = normalizeOrigin(source.APP_ORIGIN);
+  const allowedOrigins = appOrigin
+    ? [appOrigin]
+    : production
+      ? [] // fail closed: every cookie-authenticated write is refused until APP_ORIGIN is set
+      : ['http://localhost:3000', 'http://127.0.0.1:3000'];
+  const secure = production || appOrigin.startsWith('https:');
+
+  const emulator = {
+    auth: clean(source.FIREBASE_AUTH_EMULATOR_HOST),
+    firestore: clean(source.FIRESTORE_EMULATOR_HOST),
+  };
+  const emulatorMode = Boolean(emulator.auth || emulator.firestore);
+  const emulatorVarsSet = EMULATOR_VARS.filter((name) => clean(source[name]));
+
+  const projectId =
+    clean(source.FIREBASE_ADMIN_PROJECT_ID) ||
+    clean(source.NEXT_PUBLIC_FIREBASE_PROJECT_ID) ||
+    clean(source.VITE_FIREBASE_PROJECT_ID) ||
+    clean(source.GCLOUD_PROJECT);
+  const clientEmail = clean(source.FIREBASE_ADMIN_CLIENT_EMAIL);
+  const privateKey = normalizePrivateKey(source.FIREBASE_ADMIN_PRIVATE_KEY);
+
+  const problems = [];
+  if (production && emulatorVarsSet.length)
+    problems.push({
+      code: 'emulator_in_production',
+      message: `${emulatorVarsSet.join(', ')} must not be set in production: the Auth emulator accepts unsigned tokens.`,
+    });
+  if (privateKey && !looksLikePem(privateKey))
+    problems.push({
+      code: 'invalid_private_key',
+      message: 'FIREBASE_ADMIN_PRIVATE_KEY is not a PEM private key (paste it with its \\n line breaks).',
+    });
+
+  const pepper = clean(source.AUDIT_IP_PEPPER);
+  const hops = Math.round(clamp(number(source.TRUSTED_PROXY_HOPS, 1), 0, 5));
+
+  return {
+    nodeEnv,
+    production,
+    appOrigin,
+    allowedOrigins,
+    buildId: clean(source.NEXT_PUBLIC_BUILD_ID) || 'dev',
+    firebase: {
+      projectId,
+      clientEmail,
+      privateKey: privateKey ? new Secret(privateKey) : null,
+      emulator,
+      emulatorMode,
+      // credentials (or an emulator) are present: the Admin SDK can start
+      configured: Boolean(projectId && (emulatorMode || (clientEmail && privateKey && looksLikePem(privateKey)))),
+    },
+    sessions: {
+      enabled: clean(source.SERVER_SESSIONS).toLowerCase() !== 'off',
+      // Firebase allows 5 minutes to 14 days. Default 5 days.
+      maxAgeMs: clamp(number(source.SESSION_MAX_AGE_HOURS, 120) * HOUR, 5 * 60_000, 14 * DAY),
+      recentLoginSec: 5 * 60,
+    },
+    cookie: {
+      name: secure ? '__Host-em_session' : 'em_session', // __Host- needs Secure + Path=/ + no Domain
+      secure,
+      sameSite: 'lax',
+      path: '/',
+    },
+    // Where the real client address comes from. With "x-forwarded-for" the entry `hops` places from the RIGHT is used,
+    // because the left-most entries are written by the client and can be forged.
+    proxy: { ipHeader: clean(source.CLIENT_IP_HEADER).toLowerCase() || 'x-forwarded-for', hops },
+    audit: { ipPepper: pepper.length >= 16 ? new Secret(pepper) : null },
+    problems,
+  };
+}
+
+/** Throws when the settings cannot be used safely. Call it at the top of anything that needs the Admin SDK. */
+export function assertServerEnv(env, { need = 'firebase' } = {}) {
+  if (env.problems.length) throw new ServerConfigError(env.problems[0].code, env.problems[0].message);
+  if (need === 'firebase' && !env.firebase.configured)
+    throw new ServerConfigError(
+      'server_not_configured',
+      'Firebase Admin credentials are not configured (FIREBASE_ADMIN_PROJECT_ID, FIREBASE_ADMIN_CLIENT_EMAIL, FIREBASE_ADMIN_PRIVATE_KEY).',
+    );
+  return env;
+}
+
+/** The address used for rate limiting and for the hashed address in audit entries. Never trusts a header it was not told to. */
+export function clientIpFrom(headers, proxy) {
+  const read = (name) => (typeof headers.get === 'function' ? headers.get(name) : headers[name]) || '';
+  const raw = read(proxy.ipHeader);
+  if (!raw) return 'unknown';
+  let candidate = raw;
+  if (proxy.ipHeader === 'x-forwarded-for') {
+    // TRUSTED_PROXY_HOPS=0 means "no proxy in front of us": the header is then entirely client-controlled, so it is ignored.
+    if (!(proxy.hops >= 1)) return 'unknown';
+    const chain = String(raw)
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const index = chain.length - proxy.hops;
+    if (index < 0) return 'unknown'; // shorter than the trusted chain: the request did not come through our proxy
+    candidate = chain[index];
+  }
+  candidate = String(candidate).trim();
+  return isIP(candidate) ? candidate : 'unknown';
+}
