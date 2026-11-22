@@ -146,6 +146,14 @@ export function readServerEnv(source = process.env) {
     // because the left-most entries are written by the client and can be forged.
     proxy: { ipHeader: clean(source.CLIENT_IP_HEADER).toLowerCase() || 'x-forwarded-for', hops },
     audit: { ipPepper: pepper.length >= 16 ? new Secret(pepper) : null },
+    // Content-Security-Policy. Starts in report-only mode: violations are reported to /api/csp-report and logged, nothing is blocked.
+    // allowBrowserAi stays true while the legacy browser-side Gemini calls exist (open decision D5); then it is switched off.
+    csp: {
+      mode: ['report-only', 'enforce', 'off'].includes(clean(source.CSP_MODE).toLowerCase())
+        ? clean(source.CSP_MODE).toLowerCase()
+        : 'report-only',
+      allowBrowserAi: clean(source.CSP_ALLOW_BROWSER_AI).toLowerCase() !== 'false',
+    },
     problems,
   };
 }

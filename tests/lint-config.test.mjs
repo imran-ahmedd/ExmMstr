@@ -21,6 +21,7 @@ const AREAS = [
   'src/server/x.js',
   'src/shared/x.js',
   'src/app/api/x/route.js',
+  'src/proxy.js',
   'tests/x.test.mjs',
 ];
 
@@ -108,4 +109,20 @@ test('browser code may read only NEXT_PUBLIC_* and NODE_ENV from process.env', a
 
 test('server code is free to read process.env', async () => {
   assert.deepEqual(await lintSyntax('src/server/x.js', 'export const x = process.env.APP_ORIGIN;'), []);
+  assert.deepEqual(await lintSyntax('src/proxy.js', 'export const x = process.env.APP_ORIGIN;'), []);
+  assert.deepEqual(await lintSyntax('src/app/api/x/route.js', 'export const x = process.env.APP_ORIGIN;'), []);
+});
+
+test('the request proxy and the API route files are server code: they may import src/server, the layout may not', async () => {
+  const code = "import { readServerEnv } from './server/env.js'; export const e = readServerEnv;";
+  assert.deepEqual(await lint('src/proxy.js', code), []);
+  assert.deepEqual(
+    await lint('src/app/api/x/route.js', "import a from '../../../server/env.js'; export default a;"),
+    [],
+  );
+  assert.ok((await lint('src/app/layout.js', "import a from '../server/env.js'; export default a;")).length >= 1);
+  assert.ok(
+    (await lint('src/proxy.js', "import React from 'react'; export default React;")).length >= 1,
+    'no React in the proxy',
+  );
 });

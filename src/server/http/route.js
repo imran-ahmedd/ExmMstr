@@ -63,6 +63,7 @@ export function defineRoute(config, runtime) {
     body: bodySchema,
     query: querySchema,
     maxBodyBytes = DEFAULT_MAX_BODY,
+    bodyTypes, // content types accepted for the body (default: application/json only)
     handler,
   } = config;
   if (!name || typeof handler !== 'function') throw new Error('defineRoute needs a name and a handler');
@@ -118,7 +119,7 @@ export function defineRoute(config, runtime) {
       // 4. Input: query string, then JSON body. Unknown keys are rejected by the schemas (.strict()).
       ctx.query = querySchema ? parseWith(querySchema, Object.fromEntries(new URL(request.url).searchParams)) : {};
       ctx.body = bodySchema
-        ? parseWith(bodySchema, await readJsonBody(request, { maxBytes: maxBodyBytes }))
+        ? parseWith(bodySchema, await readJsonBody(request, { maxBytes: maxBodyBytes, types: bodyTypes }))
         : undefined;
       ctx.params = routeContext?.params ? await routeContext.params : {};
 

@@ -383,6 +383,7 @@ test('the Next route files export the expected methods, run on Node, and are nev
   const expectations = {
     health: ['GET'],
     session: ['GET', 'POST', 'DELETE'],
+    'csp-report': ['POST'],
     '[...path]': ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   };
   for (const [dir, methods] of Object.entries(expectations)) {

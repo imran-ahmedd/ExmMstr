@@ -19,6 +19,7 @@ export function buildCsp({
   imgHosts = ['https:'],
   frameSrc = [],
   reportUri = null,
+  reportOnly = false,
   legacyDirectAi = false,
   cloudinary = true,
 } = {}) {
@@ -29,6 +30,7 @@ export function buildCsp({
     ...FIREBASE_CONNECT,
     ...(cloudinary ? ['https://api.cloudinary.com'] : []),
     ...(legacyDirectAi ? ['https://generativelanguage.googleapis.com'] : []),
+    ...(isDev ? ['ws:', 'wss:'] : []), // hot reload
     ...connectSrc,
   ];
   const script = [
@@ -36,17 +38,18 @@ export function buildCsp({
     `'nonce-${nonce}'`,
     "'strict-dynamic'",
     'https://apis.google.com',
+    'https://cdnjs.cloudflare.com', // pdf.js, loaded on demand by the PDF import (src/legacy/import/parsers.js)
     ...(isDev ? ["'unsafe-eval'"] : []),
   ]; // host list is only a fallback for browsers without strict-dynamic
   const d = {
     'default-src': ["'self'"],
     'script-src': script,
-    'style-src': ["'self'", "'unsafe-inline'"], // React inline style attributes; scripts stay strict
+    'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'], // React inline style attributes; scripts stay strict
     'img-src': ["'self'", 'data:', 'blob:', ...imgHosts],
-    'font-src': ["'self'", 'data:'],
+    'font-src': ["'self'", 'data:', 'https://fonts.gstatic.com'],
     'connect-src': connect,
     'frame-src': ['https://*.firebaseapp.com', 'https://accounts.google.com', ...frameSrc],
-    'worker-src': ["'self'", 'blob:'],
+    'worker-src': ["'self'", 'blob:', 'https://cdnjs.cloudflare.com'],
     'manifest-src': ["'self'"],
     'media-src': ["'self'", 'blob:', 'https:'],
     'object-src': ["'none'"],
@@ -55,21 +58,30 @@ export function buildCsp({
     'frame-ancestors': ["'none'"],
   };
   const parts = Object.entries(d).map(([k, v]) => `${k} ${v.join(' ')}`);
-  if (!isDev) parts.push('upgrade-insecure-requests');
+  // Browsers ignore this directive in a report-only policy and log a console error about it, so it is only sent when enforcing.
+  if (!isDev && !reportOnly) parts.push('upgrade-insecure-requests');
   if (reportUri) parts.push(`report-uri ${reportUri}`);
   return parts.join('; ');
 }
 
-export function securityHeaders({ nonce, isDev = false, reportOnly = false, ...cspOptions } = {}) {
-  const csp = buildCsp({ nonce, isDev, ...cspOptions });
+/** Everything except the CSP: the same on every response, so it can be configured statically (next.config.mjs headers()). */
+export function staticSecurityHeaders({ isDev = false } = {}) {
   const h = [
-    [reportOnly ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy', csp],
     ['X-Content-Type-Options', 'nosniff'],
     ['Referrer-Policy', 'strict-origin-when-cross-origin'],
     ['Permissions-Policy', 'camera=(), microphone=(self), geolocation=(), payment=(), usb=(), interest-cohort=()'],
     ['Cross-Origin-Opener-Policy', 'same-origin-allow-popups'], // Google sign-in popup needs this exact value
     ['X-Frame-Options', 'DENY'],
   ];
-  if (!isDev) h.push(['Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload']);
+  // One year, subdomains included. No "preload": that is a separate, hard-to-undo opt-in (hstspreload.org) the site owner should make deliberately.
+  if (!isDev) h.push(['Strict-Transport-Security', 'max-age=31536000; includeSubDomains']);
   return h;
+}
+
+export const cspHeaderName = (reportOnly) =>
+  reportOnly ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy';
+
+export function securityHeaders({ nonce, isDev = false, reportOnly = false, ...cspOptions } = {}) {
+  const csp = buildCsp({ nonce, isDev, reportOnly, ...cspOptions });
+  return [[cspHeaderName(reportOnly), csp], ...staticSecurityHeaders({ isDev })];
 }

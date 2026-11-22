@@ -1,5 +1,6 @@
 // Root layout of the Next.js shell. It reproduces what index.html did for the Vite build: document metadata, the Google Fonts the
 // print layouts depend on, and the theme script that sets the dark class before the first paint (no flash).
+import { headers } from 'next/headers';
 import '../legacy/index.css';
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
@@ -28,7 +29,9 @@ const FONTS_URL =
 // Same logic as the inline script in the legacy index.html: the stored choice wins, otherwise follow the operating system.
 const THEME_SCRIPT = `try{var t=localStorage.getItem('em-theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dark')}catch(e){}`;
 
-export default function RootLayout({ children }) {
+export default async function RootLayout({ children }) {
+  // The proxy (src/proxy.js) gives every page request a nonce for the Content-Security-Policy; the inline script must carry it.
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
   return (
     // suppressHydrationWarning: the theme script adds a class to <html> before React hydrates.
     <html lang="en" suppressHydrationWarning>
@@ -36,7 +39,7 @@ export default function RootLayout({ children }) {
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link href={FONTS_URL} rel="stylesheet" />
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body>{children}</body>
     </html>

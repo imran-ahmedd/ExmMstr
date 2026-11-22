@@ -2,9 +2,9 @@
 // Content-Length cannot make the server buffer more than `maxBytes`.
 import { httpError } from './errors.js';
 
-export async function readJsonBody(request, { maxBytes }) {
+export async function readJsonBody(request, { maxBytes, types = ['application/json'] }) {
   const type = (request.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-  if (type !== 'application/json') throw httpError.unsupportedMediaType();
+  if (!types.includes(type)) throw httpError.unsupportedMediaType();
 
   const declared = Number(request.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) throw httpError.payloadTooLarge(maxBytes);

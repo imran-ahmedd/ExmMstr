@@ -5,7 +5,7 @@
 //   src/shared   isomorphic, pure: no node:, no Firebase, no React, no Next
 //   src/server   Node only: never React or the browser Firebase SDK
 //   src/legacy   the original Vite app (frozen until each screen is ported): browser + React
-//   src/app ...  new Next.js code: browser + React (route handlers under src/app/api are Node)
+//   src/app ...  new Next.js code: browser + React (route handlers under src/app/api, and src/proxy.js, are Node)
 //   tests/       Node test runner
 import js from '@eslint/js';
 import globals from 'globals';
@@ -121,7 +121,7 @@ export default [
   // ---- Browser + React code: legacy app and (soon) the new Next.js client code
   {
     files: ['src/**/*.{js,jsx}'],
-    ignores: ['src/server/**', 'src/shared/**', 'src/app/api/**'],
+    ignores: ['src/server/**', 'src/shared/**', 'src/app/api/**', 'src/proxy.js'],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',
@@ -143,7 +143,7 @@ export default [
 
   // ---- Server code (Node)
   {
-    files: ['src/server/**/*.js', 'src/app/api/**/*.js'],
+    files: ['src/server/**/*.js', 'src/app/api/**/*.js', 'src/proxy.js'],
     languageOptions: { ecmaVersion: 'latest', sourceType: 'module', globals: { ...globals.node } },
     rules: {
       'no-restricted-imports': [

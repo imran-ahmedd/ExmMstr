@@ -14,7 +14,13 @@ import {
   fingerprint,
 } from '../../src/server/security/totp.js';
 import { seal, open, needsRotation, mask, VaultError } from '../../src/server/security/vault.js';
-import { buildCsp, securityHeaders, generateNonce } from '../../src/server/security/headers.js';
+import {
+  buildCsp,
+  cspHeaderName,
+  generateNonce,
+  securityHeaders,
+  staticSecurityHeaders,
+} from '../../src/server/security/headers.js';
 import { checkCsrf, CSRF_HEADER } from '../../src/server/security/csrf.js';
 
 // ------------------------------------------------------------------ TOTP / HOTP
@@ -231,7 +237,8 @@ test('CSP: a missing or weak nonce is refused; nonces are random', () => {
 test('security headers: report-only mode, HSTS only in production, popups still work for Google sign-in', () => {
   const prod = Object.fromEntries(securityHeaders({ nonce: NONCE }));
   assert.ok(prod['Content-Security-Policy']);
-  assert.match(prod['Strict-Transport-Security'], /max-age=63072000/);
+  assert.match(prod['Strict-Transport-Security'], /max-age=31536000; includeSubDomains$/);
+  assert.ok(!/preload/.test(prod['Strict-Transport-Security']), 'preload is a deliberate, separate opt-in');
   assert.equal(prod['X-Content-Type-Options'], 'nosniff');
   assert.equal(prod['X-Frame-Options'], 'DENY');
   assert.equal(prod['Cross-Origin-Opener-Policy'], 'same-origin-allow-popups');
@@ -343,4 +350,47 @@ test('CSRF: referer fallback, Headers objects and case-insensitive plain objects
     true,
   );
   assert.equal(checkCsrf({ method: 'POST', headers: null, allowedOrigins: ALLOWED }).ok, false);
+});
+
+test('CSP: the hosts the app really uses are allowed (Google Fonts, pdf.js CDN) and nothing broader', () => {
+  const csp = parseCsp(buildCsp({ nonce: NONCE }));
+  assert.ok(csp['style-src'].includes('https://fonts.googleapis.com'));
+  assert.ok(csp['font-src'].includes('https://fonts.gstatic.com'));
+  assert.ok(csp['script-src'].includes('https://cdnjs.cloudflare.com'));
+  assert.ok(csp['worker-src'].includes('https://cdnjs.cloudflare.com'));
+  for (const directive of ['script-src', 'style-src', 'font-src', 'connect-src', 'default-src'])
+    assert.ok(!csp[directive].includes('*') && !csp[directive].includes('https:'), `${directive} has no wildcard`);
+});
+
+test('CSP: development adds the hot-reload websocket, production never does', () => {
+  assert.ok(parseCsp(buildCsp({ nonce: NONCE, isDev: true }))['connect-src'].includes('ws:'));
+  assert.ok(!parseCsp(buildCsp({ nonce: NONCE }))['connect-src'].some((s) => /^wss?:/.test(s)));
+});
+
+test('static security headers: no CSP in them (it needs a per-request nonce), HSTS only outside development', () => {
+  const prod = Object.fromEntries(staticSecurityHeaders({ isDev: false }));
+  const dev = Object.fromEntries(staticSecurityHeaders({ isDev: true }));
+  assert.ok(!Object.keys(prod).some((k) => /content-security-policy/i.test(k)));
+  assert.ok(prod['Strict-Transport-Security'] && !dev['Strict-Transport-Security']);
+  assert.deepEqual(
+    Object.keys(dev).sort(),
+    [
+      'Cross-Origin-Opener-Policy',
+      'Permissions-Policy',
+      'Referrer-Policy',
+      'X-Content-Type-Options',
+      'X-Frame-Options',
+    ].sort(),
+  );
+  assert.equal(cspHeaderName(true), 'Content-Security-Policy-Report-Only');
+  assert.equal(cspHeaderName(false), 'Content-Security-Policy');
+});
+
+test('CSP: upgrade-insecure-requests is only sent when enforcing (browsers reject it in a report-only policy and log an error)', () => {
+  assert.ok('upgrade-insecure-requests' in parseCsp(buildCsp({ nonce: NONCE })));
+  assert.ok(!('upgrade-insecure-requests' in parseCsp(buildCsp({ nonce: NONCE, reportOnly: true }))));
+  const ro = Object.fromEntries(securityHeaders({ nonce: NONCE, reportOnly: true }));
+  assert.ok(!/upgrade-insecure-requests/.test(ro['Content-Security-Policy-Report-Only']));
+  const enforcing = Object.fromEntries(securityHeaders({ nonce: NONCE }));
+  assert.ok(/upgrade-insecure-requests/.test(enforcing['Content-Security-Policy']));
 });
