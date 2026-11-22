@@ -26,13 +26,27 @@ const BAD_CREDENTIAL_CODES = new Set([
 
 export const isBadCredentialError = (error) => BAD_CREDENTIAL_CODES.has(error?.code);
 
-/** A bad credential becomes a 401; an outage or anything unexpected is NOT reported as "signed out" (it would log everyone out). */
+/**
+ * A bad credential becomes a 401; an outage or anything unexpected is NOT reported as "signed out" (it would log everyone out).
+ * The Admin SDK reports problems with Firebase itself under two prefixes: `auth/*` (auth/internal-error, auth/insufficient-permission, ...)
+ * and `app/*` (app/network-error when Firebase cannot be reached, app/invalid-credential when the service account is wrong). The real
+ * SDK was observed throwing app/network-error against an unreachable backend (tests/auth-emulator). Neither is the caller's fault.
+ */
 function mapAuthError(error) {
   if (isBadCredentialError(error))
     return httpError.unauthenticated('invalid_token', 'Your sign-in is not valid any more. Sign in again.');
-  if (typeof error?.code === 'string' && error.code.startsWith('auth/'))
+  const code = typeof error?.code === 'string' ? error.code : '';
+  if (code.startsWith('auth/') || code.startsWith('app/'))
     return httpError.unavailable('auth_unavailable', 'Sign-in is temporarily unavailable. Try again in a moment.');
   return error;
+}
+
+/** mapAuthError, and a 503 is logged with the SDK's error CODE (never its message, which can echo input) so the operator can tell why. */
+function failAuth(runtime, error) {
+  const mapped = mapAuthError(error);
+  if (mapped.status === 503)
+    runtime.log('auth.sdk_unavailable', { level: 'error', code: String(error?.code ?? 'unknown') });
+  return mapped;
 }
 
 export function userFromClaims(decoded) {
@@ -65,7 +79,7 @@ export async function authenticate(request, runtime, { checkRevoked = true } = {
   try {
     return { user: userFromClaims(await runtime.auth().verifySessionCookie(value, checkRevoked)), hadCookie: true };
   } catch (error) {
-    const mapped = mapAuthError(error);
+    const mapped = failAuth(runtime, error);
     if (mapped.status === 401) return { user: null, hadCookie: true };
     throw mapped;
   }
@@ -76,7 +90,7 @@ export async function verifyIdTokenForSession(runtime, idToken) {
   try {
     return await runtime.auth().verifyIdToken(idToken, true);
   } catch (error) {
-    throw mapAuthError(error);
+    throw failAuth(runtime, error);
   }
 }
 
@@ -109,6 +123,6 @@ export async function mintSession(runtime, idToken) {
       expiresAtMs: runtime.now() + env.sessions.maxAgeMs,
     };
   } catch (error) {
-    throw mapAuthError(error);
+    throw failAuth(runtime, error);
   }
 }

@@ -18,6 +18,8 @@
     "test:e2e": "node --test --test-concurrency=1 \"tests/e2e/*.e2e.mjs\"",
     "test:rules": "node --test --test-concurrency=1 \"tests/rules/*.rules.mjs\"",
     "test:rules:emulator": "firebase emulators:exec --only firestore --project demo-exam-master \"npm run test:rules\"",
+    "test:auth-emulator": "node --test --test-concurrency=1 \"tests/auth-emulator/*.emulator.mjs\"",
+    "test:auth-emulator:run": "firebase emulators:exec --only auth --project demo-exam-master \"npm run test:auth-emulator\"",
     "deploy:firestore": "firebase deploy --only firestore:rules,firestore:indexes",
     "deploy:functions": "firebase deploy --only functions",
     "emulators": "firebase emulators:start",

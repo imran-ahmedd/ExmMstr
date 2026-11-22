@@ -60,7 +60,7 @@ export function defineRoute(config, runtime) {
     checkRevoked = true,
     csrf = true,
     allowConfigProblems = false, // only for endpoints that must still answer (and say what is wrong) when the settings are broken
-    body: bodySchema,
+    body: bodySchema, // a zod schema, or (env) => zod schema when the shape depends on the server settings
     query: querySchema,
     maxBodyBytes = DEFAULT_MAX_BODY,
     bodyTypes, // content types accepted for the body (default: application/json only)
@@ -118,8 +118,9 @@ export function defineRoute(config, runtime) {
 
       // 4. Input: query string, then JSON body. Unknown keys are rejected by the schemas (.strict()).
       ctx.query = querySchema ? parseWith(querySchema, Object.fromEntries(new URL(request.url).searchParams)) : {};
-      ctx.body = bodySchema
-        ? parseWith(bodySchema, await readJsonBody(request, { maxBytes: maxBodyBytes, types: bodyTypes }))
+      const bodyShape = typeof bodySchema === 'function' ? bodySchema(env) : bodySchema; // a schema, or a function of the settings
+      ctx.body = bodyShape
+        ? parseWith(bodyShape, await readJsonBody(request, { maxBytes: maxBodyBytes, types: bodyTypes }))
         : undefined;
       ctx.params = routeContext?.params ? await routeContext.params : {};
 

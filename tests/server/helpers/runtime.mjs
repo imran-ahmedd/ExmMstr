@@ -38,9 +38,10 @@ export class FakeAuth {
     this.disabled = new Set();
     this.calls = [];
     this.outage = false;
+    this.outageCode = 'auth/internal-error'; // the real SDK throws app/network-error when Firebase cannot be reached
   }
   #decode(token, kind) {
-    if (this.outage) throw authError('auth/internal-error');
+    if (this.outage) throw authError(this.outageCode);
     const c = claimsOf(token);
     if (!c || !c.sub) throw authError('auth/argument-error');
     if (c.bad) throw authError(kind === 'cookie' ? 'auth/invalid-session-cookie' : 'auth/invalid-id-token');
@@ -61,7 +62,7 @@ export class FakeAuth {
   }
   async createSessionCookie(idToken, { expiresIn }) {
     this.calls.push(['createSessionCookie', expiresIn]);
-    if (this.outage) throw authError('auth/internal-error');
+    if (this.outage) throw authError(this.outageCode);
     const c = this.#decode(idToken, 'id');
     const nowSec = Math.floor(this.clock.now() / 1000);
     return fakeToken({ ...c, iat: nowSec, exp: nowSec + Math.floor(expiresIn / 1000), kind: 'session' });

@@ -78,6 +78,22 @@ jobs:
       - name: Characterize firestore.rules on the emulator
         run: npx --yes firebase-tools@15.37.0 emulators:exec --only firestore --project demo-exam-master "npm run test:rules"
 
+  # The session endpoints against the REAL Firebase Admin SDK and the Firebase Auth emulator (tests/auth-emulator). The Auth emulator ships
+  # inside firebase-tools: no JDK and no download. Same pinned npx version as the rules job. A missing emulator fails the suite, never skips it.
+  auth-emulator:
+    name: Session API (Auth emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Run the session tests on the Auth emulator
+        run: npx --yes firebase-tools@15.37.0 emulators:exec --only auth --project demo-exam-master "npm run test:auth-emulator"
+
   audit:
     name: Dependency audit gate
     runs-on: ubuntu-latest

@@ -24,16 +24,23 @@ export const INSTITUTION_TYPE_IDS = [
   'other',
 ];
 
-// ---- session: the browser sends the Firebase ID token once after sign-in; the server answers with an HttpOnly cookie
-export const sessionCreateInput = z
-  .object({
-    idToken: z
-      .string()
-      .min(50)
-      .max(4096)
-      .regex(/^[\w-]+\.[\w-]+\.[\w-]+$/, 'Not a token'),
-  })
-  .strict();
+// ---- session: the browser sends the Firebase ID token once after sign-in; the server answers with an HttpOnly cookie.
+// A real Firebase ID token is signed, so it has three NON-EMPTY parts. The Firebase Auth EMULATOR issues unsigned tokens whose last
+// part is empty ("header.payload."); the server accepts that shape only while it runs against an Auth emulator, which it refuses to
+// do in production (src/server/env.js). This is only a cheap shape check: the Admin SDK still verifies the token.
+const SIGNED_TOKEN = /^[\w-]+\.[\w-]+\.[\w-]+$/;
+const EMULATOR_TOKEN = /^[\w-]+\.[\w-]+\.[\w-]*$/;
+export const sessionCreateInputFor = ({ emulator = false } = {}) =>
+  z
+    .object({
+      idToken: z
+        .string()
+        .min(50)
+        .max(4096)
+        .regex(emulator ? EMULATOR_TOKEN : SIGNED_TOKEN, 'Not a token'),
+    })
+    .strict();
+export const sessionCreateInput = sessionCreateInputFor();
 
 // ---- institutions
 export const institutionCreateInput = z

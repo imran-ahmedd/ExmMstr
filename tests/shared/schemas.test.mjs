@@ -7,6 +7,7 @@ import {
   textSchema,
   httpsUrlSchema,
   sessionCreateInput,
+  sessionCreateInputFor,
   institutionCreateInput,
   inviteCreateInput,
   memberRoleChangeInput,
@@ -63,6 +64,19 @@ test('session input must look like a JWT and nothing else', () => {
   bad(sessionCreateInput, { idToken: 'no dots here but long enough to pass the length check abcdefghijklmnop' });
   bad(sessionCreateInput, { idToken: jwt, admin: true }, 'unknown keys are refused');
   bad(sessionCreateInput, {});
+});
+
+test('session input: a token with an empty signature part is only accepted in the emulator variant', () => {
+  const unsignedJwt = `${'a'.repeat(30)}.${'b'.repeat(60)}.`;
+  bad(sessionCreateInput, { idToken: unsignedJwt }, 'the default (production) shape demands a signature part');
+  bad(sessionCreateInputFor({ emulator: false }), { idToken: unsignedJwt });
+  ok(sessionCreateInputFor({ emulator: true }), { idToken: unsignedJwt });
+  ok(sessionCreateInputFor({ emulator: true }), { idToken: `${unsignedJwt}${'c'.repeat(20)}` });
+  // the emulator variant is still a shape check: junk, extra keys and a missing header or payload are refused
+  for (const v of ['short.', 'a'.repeat(80), `${'a'.repeat(60)}.`, `.${'b'.repeat(60)}.`, `${'a'.repeat(60)}..`, 12]) {
+    bad(sessionCreateInputFor({ emulator: true }), { idToken: v }, String(v).slice(0, 20));
+  }
+  bad(sessionCreateInputFor({ emulator: true }), { idToken: unsignedJwt, admin: true }, 'unknown keys');
 });
 
 test('institution creation: valid, defaults filled, hostile input refused', () => {

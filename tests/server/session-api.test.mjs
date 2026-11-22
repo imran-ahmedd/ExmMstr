@@ -1,6 +1,7 @@
 // /api/session, /api/health and the JSON 404, driven exactly as the browser (or an attacker) would call them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import { sessionRoutes } from '../../src/server/api/session.js';
 import { healthRoutes } from '../../src/server/api/health.js';
 import { notFoundRoute } from '../../src/server/api/notFound.js';
@@ -170,12 +171,41 @@ test('sign-in: forged, expired, revoked and disabled tokens are all the same 401
   assert.equal(t.db.list('auditLogs').length, 0, 'unauthenticated noise is not written to the audit log');
 });
 
-test('sign-in: an outage of the sign-in service is a retryable 503, not a 401', async () => {
+// Codes the Admin SDK uses for "Firebase itself is the problem": auth/internal-error, auth/insufficient-permission (service account
+// without rights), app/network-error (unreachable: seen from the real SDK in tests/auth-emulator), app/invalid-credential (wrong key).
+const OUTAGE_CODES = [
+  'auth/internal-error',
+  'auth/insufficient-permission',
+  'app/network-error',
+  'app/invalid-credential',
+];
+
+test('sign-in: an outage of the sign-in service is a retryable 503, not a 401 and not a 500, and the cause is logged by code', async () => {
+  for (const code of OUTAGE_CODES) {
+    const t = setup();
+    t.auth.outage = true;
+    t.auth.outageCode = code;
+    const res = await signIn(t);
+    assert.equal(res.status, 503, code);
+    assert.equal((await errorOf(res)).code, 'auth_unavailable', code);
+    assert.equal(res.headers.getSetCookie().length, 0, code);
+    const logged = t.logs.find((l) => l.event === 'auth.sdk_unavailable');
+    assert.equal(logged?.code, code, 'the operator sees which SDK error it was');
+    assert.deepEqual(
+      Object.keys(logged).sort(),
+      ['code', 'event', 'level'],
+      'and only the code: messages can echo input',
+    );
+  }
+});
+
+test('sign-in: an SDK error that is neither a credential problem nor a Firebase problem stays a generic 500', async () => {
   const t = setup();
   t.auth.outage = true;
+  t.auth.outageCode = 'something-else';
   const res = await signIn(t);
-  assert.equal(res.status, 503);
-  assert.equal((await errorOf(res)).code, 'auth_unavailable');
+  assert.equal(res.status, 500);
+  assert.equal((await errorOf(res)).code, 'internal_error');
 });
 
 test('sign-in input: not a token, too short, extra keys, wrong type, no JSON', async () => {
@@ -197,6 +227,41 @@ test('sign-in input: not a token, too short, extra keys, wrong type, no JSON', a
   assert.equal(t.auth.calls.length, 0, 'none of the rejected requests reached the Admin SDK');
   const oversized = await post({ idToken: 'a.b.' + 'c'.repeat(20_000) });
   assert.equal(oversized.status, 413);
+});
+
+// The Firebase Auth emulator signs nothing: its ID tokens end in an empty part ("header.payload."). Real tokens never do.
+const unsigned = (token) => token.replace(/\.[^.]*$/, '.');
+// A throw-away key generated at run time (never a literal PEM in the repository: the secret scanner in tests/policy.test.mjs must stay strict).
+const { privateKey: THROWAWAY_PEM } = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+});
+const PRODUCTION_LIKE = {
+  FIREBASE_AUTH_EMULATOR_HOST: '', // no emulator; the credentials below only make the settings "configured" (the Admin SDK is faked here)
+  FIREBASE_ADMIN_CLIENT_EMAIL: 'svc@demo-exam-master.iam.gserviceaccount.com',
+  FIREBASE_ADMIN_PRIVATE_KEY: THROWAWAY_PEM,
+};
+
+test('sign-in: a token with an empty signature part is refused, unless an Auth emulator is configured', async () => {
+  const live = setup({ env: PRODUCTION_LIKE });
+  const refused = await signIn(live, unsigned(idToken(live.clock)));
+  assert.equal(refused.status, 422, 'against real Firebase the shape check demands a signature part');
+  assert.equal(live.auth.calls.length, 0, 'and the Admin SDK is not even asked');
+
+  const emulated = setup(); // TEST_ENV points at an Auth emulator
+  const accepted = await signIn(emulated, unsigned(idToken(emulated.clock)));
+  assert.equal(accepted.status, 200, 'the emulator issues such tokens, so local development must accept them');
+  assert.equal(emulated.auth.calls.filter(([n]) => n === 'verifyIdToken').length, 1, 'the token was still verified');
+});
+
+test('sign-in: an emulator can never relax anything in production (the server refuses to run that way)', async () => {
+  const t = setup({ env: { NODE_ENV: 'production' } }); // TEST_ENV also sets FIREBASE_AUTH_EMULATOR_HOST
+  const res = await signIn(t, unsigned(idToken(t.clock)));
+  assert.equal(res.status, 503);
+  assert.equal((await errorOf(res)).code, 'server_not_configured');
+  assert.equal(res.headers.getSetCookie().length, 0);
+  assert.equal(t.auth.calls.length, 0);
 });
 
 test('sign-in is CSRF protected', async () => {

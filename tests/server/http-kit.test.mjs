@@ -393,12 +393,15 @@ test('auth required: an expired, revoked, malformed or wrong-kind cookie is 401 
 });
 
 test('auth: an outage of the sign-in service is 503, NOT "signed out" (it would log everybody out), and keeps the cookie', async () => {
-  const t = setup({ auth: 'required', body: undefined });
-  t.auth.outage = true;
-  const res = await t.route(req('/api/x', { cookie: sessionFor(t) }));
-  assert.equal(res.status, 503);
-  assert.equal((await errorOf(res)).code, 'auth_unavailable');
-  assert.equal(res.headers.getSetCookie().length, 0);
+  for (const code of ['auth/internal-error', 'app/network-error', 'app/invalid-credential']) {
+    const t = setup({ auth: 'required', body: undefined });
+    t.auth.outage = true;
+    t.auth.outageCode = code;
+    const res = await t.route(req('/api/x', { cookie: sessionFor(t) }));
+    assert.equal(res.status, 503, code);
+    assert.equal((await errorOf(res)).code, 'auth_unavailable', code);
+    assert.equal(res.headers.getSetCookie().length, 0, code);
+  }
 });
 
 test('auth optional: anonymous callers pass with user null; a bad cookie is still cleared', async () => {

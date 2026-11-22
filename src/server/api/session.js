@@ -4,7 +4,7 @@
 // Nothing calls these yet: the legacy app still talks to Firebase directly (migration step M3, "invisible to users"). They are
 // switched on per environment with SERVER_SESSIONS (default on) and need the Admin credentials in the server environment.
 import { z } from 'zod';
-import { sessionCreateInput } from '../../shared/schemas/server.js';
+import { sessionCreateInputFor } from '../../shared/schemas/server.js';
 import { assertServerEnv } from '../env.js';
 import { rateLimitKey } from '../ratelimit/limiter.js';
 import {
@@ -89,7 +89,14 @@ async function deleteSession(ctx) {
 
 export const sessionRoutes = (runtime) => ({
   POST: defineRoute(
-    { name: 'session.create', limit: 'session', auth: 'none', body: sessionCreateInput, handler: createSession },
+    {
+      name: 'session.create',
+      limit: 'session',
+      auth: 'none',
+      // unsigned (emulator) tokens are accepted by the SHAPE check only when an Auth emulator is configured
+      body: (env) => sessionCreateInputFor({ emulator: Boolean(env.firebase.emulator.auth) }),
+      handler: createSession,
+    },
     runtime,
   ),
   GET: defineRoute({ name: 'session.read', limit: 'sessionRead', auth: 'optional', handler: readSession }, runtime),
