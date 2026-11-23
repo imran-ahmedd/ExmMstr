@@ -5,6 +5,7 @@ import {
 import { getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { auth } from '../firebase/config.js';
 import { ref, ts } from './db.js';
+import { endServerSession } from './serverApi.js';
 
 export async function ensureUserDoc(user, extra = {}) {
   const r = ref('users', user.uid);
@@ -43,7 +44,7 @@ export async function loginWithGoogle() {
 
 export const sendReset = (email) => sendPasswordResetEmail(auth, email);
 export const resendVerification = () => sendEmailVerification(auth.currentUser);
-export const logout = () => signOut(auth);
+export const logout = async () => { await endServerSession(); return signOut(auth); };
 
 export async function updateUserProfile(user, { displayName, photoURL }) {
   await updateProfile(user, { displayName, photoURL: photoURL || null });

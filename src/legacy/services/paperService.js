@@ -5,6 +5,7 @@ import { newId } from '../utils/id.js';
 import { stripUndefined, clone } from '../utils/object.js';
 import { paperSummary } from '../utils/marks.js';
 import { PAPER_FULL_ACCESS as FULL_ACCESS, PUBLISHED_STATUSES as PUBLISHED } from '../constants/roles.js';
+import { serverWritesOn, serverWrite } from './serverApi.js';
 
 const itemRef = (paperId, id) => doc(db, 'questionPapers', paperId, 'items', id);
 const itemsCol = (paperId) => collection(db, 'questionPapers', paperId, 'items');
@@ -24,6 +25,8 @@ function unpackItem(id, d) {
 }
 
 export async function createPaper({ institutionId, uid, title, info, design, sections = [] }) {
+  // the server checks the role, the layout against the plan and the plan's paper limit, and sets owner, status, totals and timestamps
+  if (serverWritesOn()) return (await serverWrite('/papers', { institutionId, title, info, design, sections })).id;
   const id = newId(16);
   await setDoc(ref('questionPapers', id), stripUndefined({
     institutionId, createdBy: uid, title, status: 'draft', version: 1, info, design, sections,

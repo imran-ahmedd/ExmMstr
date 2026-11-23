@@ -5,6 +5,7 @@ import { newId } from '../utils/id.js';
 import { stripUndefined } from '../utils/object.js';
 import { fingerprintOf } from '../utils/question.js';
 import { META, packQuestion } from '../utils/questionPack.js';
+import { serverWritesOn, serverWrite } from './serverApi.js';
 
 export { packQuestion };
 
@@ -20,7 +21,25 @@ export async function listQuestions(institutionId) {
   return s.docs.map((d) => unpackQuestion(d.id, d.data()));
 }
 
+// The server takes at most this many questions per request (QUESTIONS_PER_REQUEST in src/shared/schemas/server.js; a test pins both).
+// Each request is all-or-nothing on the server; a longer list is sent in several requests, in order.
+const SERVER_BATCH = 50;
+
+// list: [{ question, key }]. The server decides owner, status, version, ids and timestamps, and enforces the plan limit.
+async function createQuestionsOnServer(institutionId, list) {
+  const ids = [];
+  for (let i = 0; i < list.length; i += SERVER_BATCH) {
+    const questions = list.slice(i, i + SERVER_BATCH).map(({ question, key }) => {
+      const { institutionId: _institution, ...draft } = packQuestion(question, institutionId);
+      return key ? { ...draft, key } : draft;
+    });
+    ids.push(...(await serverWrite('/questions', { institutionId, questions })).ids);
+  }
+  return ids;
+}
+
 export async function createQuestion(institutionId, uid, q, key) {
+  if (serverWritesOn()) return (await createQuestionsOnServer(institutionId, [{ question: q, key }]))[0];
   const id = q.id || newId(16);
   const batch = writeBatch(db);
   batch.set(ref('questionBank', id), stripUndefined({
@@ -89,6 +108,7 @@ export const restoreFromHistory = async (institutionId, uid, current, hist) => {
 
 // list: [{ question, key }]. Returns the new ids.
 export async function createQuestionsBulk(institutionId, uid, list) {
+  if (serverWritesOn()) return createQuestionsOnServer(institutionId, list);
   const ops = [];
   const ids = [];
   list.forEach(({ question, key }) => {

@@ -3,6 +3,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from '../firebase/config.js';
 import { ensureUserDoc } from '../services/authService.js';
 import { loadMemberships, loadInstitutions } from '../services/institutionService.js';
+import { startServerSession } from '../services/serverApi.js';
 
 const KEY = 'em-institution';
 let unsub = null;
@@ -14,6 +15,7 @@ export const useAuthStore = create((set, get) => ({
     if (!auth || unsub) { if (!auth) set({ ready: true }); return; }
     unsub = onAuthStateChanged(auth, async (user) => {
       if (!user) { set({ user: null, profile: null, memberships: [], institutions: {}, currentId: null, isSuper: false, ready: true }); return; }
+      startServerSession(user); // only does anything when USE_SERVER_WRITES is on; never throws, never delays the app
       await get().hydrate(user);
     });
   },

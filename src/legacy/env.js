@@ -18,6 +18,10 @@ export const env = {
   CLOUDINARY_CLOUD_NAME: process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME || '',
   CLOUDINARY_UPLOAD_PRESET: process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET || '',
   USE_EMULATORS: process.env.NEXT_PUBLIC_USE_EMULATORS || '',
+  // 'true' sends creates (institution, question, paper) to the trusted server instead of writing them straight to Firestore (Phase 2,
+  // migration step R1). Off by default. Needs the Next.js server deployed with its Firebase Admin credentials, so it must stay off
+  // on GitHub Pages. See docs/phase-2/03-SERVER-FOUNDATION.md.
+  USE_SERVER_WRITES: process.env.NEXT_PUBLIC_USE_SERVER_WRITES || '',
   // URL prefix the site is served from: '' at a domain root, '/REPO' on a GitHub Pages project site (never a trailing slash)
   BASE_PATH: process.env.NEXT_PUBLIC_BASE_PATH || '',
   // Identifies this deploy (commit hash); versions the service worker. Empty for local builds.

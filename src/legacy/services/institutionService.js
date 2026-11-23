@@ -3,6 +3,7 @@ import { db } from '../firebase/config.js';
 import { col, ref, ts, snapList, listBy } from './db.js';
 import { newId } from '../utils/id.js';
 import { stripUndefined } from '../utils/object.js';
+import { serverWritesOn, serverWrite } from './serverApi.js';
 
 export async function loadMemberships(uid) {
   return snapList(await getDocs(query(col('memberships'), where('uid', '==', uid))));
@@ -18,6 +19,14 @@ export async function loadInstitutions(ids) {
 }
 
 export async function createInstitution(user, data) {
+  if (serverWritesOn()) {
+    // the server sets the owner (the session's user), the plan and the id, and enforces the per-account cap
+    const { id } = await serverWrite('/institutions', {
+      name: data.name, type: data.type, address: data.address || '', phone: data.phone || '', email: data.email || '', website: data.website || '',
+      logoUrl: data.logoUrl || '', info: data.info || '',
+    });
+    return id;
+  }
   const id = newId(16);
   const batch = writeBatch(db);
   batch.set(ref('institutions', id), stripUndefined({
