@@ -283,3 +283,51 @@ export const questionsCreateInput = z
     questions: z.array(questionDraft).min(1).max(QUESTIONS_PER_REQUEST),
   })
   .strict();
+
+// ---- papers
+// The paper's `info` (heading fields), `design` (layout settings) and `sections` are the shapes the old client writes; they are free-form
+// JSON that the browser's editor owns. The server does not pretend to know every layout option: it bounds them (size, depth, node count,
+// no reserved Firestore key names) and checks the few fields that carry a decision (the template id, the logo address).
+export const PAPER_SECTIONS_MAX = 40;
+const RESERVED_KEY = /^__.*__$/; // Firestore reserves field names such as __name__ (this also covers __proto__)
+function plainJson(value, state = { nodes: 0 }, depth = 0) {
+  if (depth > 8 || (state.nodes += 1) > 4000) return false;
+  if (Array.isArray(value)) return value.every((item) => plainJson(item, state, depth + 1));
+  if (value !== null && typeof value === 'object')
+    return Object.entries(value).every(
+      ([key, item]) =>
+        key.length > 0 && key.length <= 100 && !RESERVED_KEY.test(key) && plainJson(item, state, depth + 1),
+    );
+  return value === null || typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value);
+}
+export const boundedObject = (maxChars) =>
+  z
+    .record(z.string(), z.unknown())
+    .refine((value) => JSON.stringify(value).length <= maxChars, 'Too large')
+    .refine((value) => plainJson(value), 'Unsupported structure');
+
+export const paperCreateInput = z
+  .object({
+    institutionId: idSchema,
+    title: textSchema(200, { min: 1 }),
+    info: boundedObject(20_000)
+      .refine(
+        (info) =>
+          info.logoUrl === undefined ||
+          (typeof info.logoUrl === 'string' && /^(https?:\/\/.{1,2040})?$/i.test(info.logoUrl)),
+        'The logo must be empty or an address starting with http:// or https://',
+      )
+      .optional()
+      .default({}),
+    design: boundedObject(30_000)
+      .refine(
+        (design) =>
+          design.templateId === undefined ||
+          (typeof design.templateId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(design.templateId)),
+        'Not a template id',
+      )
+      .optional()
+      .default({}),
+    sections: z.array(boundedObject(10_000)).max(PAPER_SECTIONS_MAX).optional().default([]),
+  })
+  .strict();

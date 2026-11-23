@@ -10,7 +10,10 @@ import {
   SYSTEM_TEMPLATE_IDS,
   TIER_IDS,
   accessibleTemplates,
+  PAID_TODAY_TEMPLATE_IDS,
   canUseTemplate,
+  canUseTemplateToday,
+  isKnownTemplateId,
   templateById,
 } from '../../src/shared/templates/catalog.js';
 
@@ -89,4 +92,34 @@ test('spot-check names against the master prompt list', () => {
   assert.equal(TEMPLATE_CATALOG[28].name.en, "Bloom's Taxonomy Blueprint");
   assert.equal(TEMPLATE_CATALOG[44].name.en, 'Term & Semester Assessment');
   assert.equal(TEMPLATE_CATALOG[49].name.en, 'Fully Configurable Enterprise Layout');
+});
+
+test("canUseTemplateToday keeps today's app: the five presets locked behind a paid plan stay locked on Free, nothing else is locked", () => {
+  assert.deepEqual(
+    [...PAID_TODAY_TEMPLATE_IDS].sort(),
+    [...ADVANCED_TEMPLATES].sort(),
+    'the server list drifted from the app',
+  );
+  for (const id of ['classic', 'modern', 'minimal', 'custom']) assert.equal(canUseTemplateToday(id, 0), true, id);
+  for (const id of PAID_TODAY_TEMPLATE_IDS) {
+    assert.equal(canUseTemplateToday(id, 0), false, `${id} on Free`);
+    assert.equal(canUseTemplateToday(id, 1), true, `${id} on Starter`);
+  }
+  // everything else follows the catalog tiers
+  assert.equal(canUseTemplateToday('omr-mcq', 0), false);
+  assert.equal(canUseTemplateToday('omr-mcq', 1), true);
+  assert.equal(canUseTemplateToday('enterprise-configurable', 3), false);
+  assert.equal(canUseTemplateToday('enterprise-configurable', 4), true);
+  // fail closed
+  assert.equal(canUseTemplateToday('does-not-exist', 4), false);
+  assert.equal(canUseTemplateToday('board', undefined), false);
+  assert.equal(canUseTemplateToday('board', null), false);
+  assert.equal(canUseTemplateToday('board', Number.NaN), false);
+});
+
+test("isKnownTemplateId: catalog ids and the system layout are known; anything else can only be an institution's own layout", () => {
+  for (const t of TEMPLATE_CATALOG) assert.equal(isKnownTemplateId(t.id), true, t.id);
+  for (const id of SYSTEM_TEMPLATE_IDS) assert.equal(isKnownTemplateId(id), true, id);
+  for (const id of ['', 'abc123', 'constructor', '__proto__', 'toString', 'Classic', 'board '])
+    assert.equal(isKnownTemplateId(id), false, id);
 });

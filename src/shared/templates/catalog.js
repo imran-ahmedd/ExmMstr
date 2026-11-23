@@ -101,4 +101,18 @@ export function canUseTemplate(id, maxRank) {
   return !!t && t.minRank <= maxRank;
 }
 
+// Decision D4 (still open): the master prompt's matrix lists these five presets in the Free tier, but the live app locks them behind a
+// paid plan (src/legacy/constants/plans.js ADVANCED_TEMPLATES; a test pins that the two lists are the same). Until D4 is decided the
+// SERVER keeps what the app does today, so nothing that is locked today becomes free and nothing that is free today becomes locked.
+export const PAID_TODAY_TEMPLATE_IDS = ['board', 'university', 'coaching', 'madrasa', 'training'];
+
+/** True for ids this catalog (or the system) defines. Any other id can only be an institution's own saved layout. */
+export const isKnownTemplateId = (id) => SYSTEM_TEMPLATE_IDS.includes(id) || templateById(id) !== null;
+
+/** canUseTemplate() plus today's locks. This is what the server enforces until decision D4 is made. */
+export function canUseTemplateToday(id, maxRank) {
+  if (!canUseTemplate(id, maxRank)) return false;
+  return !PAID_TODAY_TEMPLATE_IDS.includes(id) || maxRank >= 1;
+}
+
 export { TIER_IDS };
