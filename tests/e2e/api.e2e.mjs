@@ -131,6 +131,30 @@ test('POST /api/session: a body over the cap is refused with 413, and junk is re
   assert.equal(wrongType.status, 415);
 });
 
+test('POST /api/institutions on the real server: cross-site is 403, no cookie is 401, a cookie without Admin credentials is 503', async () => {
+  const body = JSON.stringify({ name: 'Dhaka Model School', type: 'school' });
+  const foreign = await call('/api/institutions', {
+    method: 'POST',
+    headers: sameSite({ origin: 'https://evil.example' }),
+    body,
+  });
+  assert.equal(foreign.status, 403);
+  assert.equal((await foreign.json()).error.code, 'csrf_failed');
+
+  const anonymous = await call('/api/institutions', { method: 'POST', headers: sameSite(), body });
+  assert.equal(anonymous.status, 401);
+  assert.equal((await anonymous.json()).error.code, 'unauthenticated');
+
+  const withCookie = await call('/api/institutions', {
+    method: 'POST',
+    headers: sameSite({ cookie: '__Host-em_session=aaaa.bbbb.cccc' }),
+    body,
+  });
+  assert.equal(withCookie.status, 503, 'nothing can be verified without credentials, and nothing is created');
+  assert.equal((await withCookie.json()).error.code, 'server_not_configured');
+  assert.equal(withCookie.headers.getSetCookie().length, 0);
+});
+
 test('rate limiting works on the real server: the 61st sign-in attempt from one address in a minute gets 429', async () => {
   const ip = freshIp();
   const codes = [];

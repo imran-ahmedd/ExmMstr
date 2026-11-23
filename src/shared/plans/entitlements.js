@@ -20,6 +20,14 @@ export function monthKey(now = Date.now(), tzOffsetMinutes = 360) {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
+// [startMs, endMs) of the calendar month that contains `now`, in the same zone monthKey() uses, as UTC milliseconds.
+export function monthBounds(now = Date.now(), tzOffsetMinutes = 360) {
+  const shifted = new Date(Number(now) + tzOffsetMinutes * 60000);
+  const y = shifted.getUTCFullYear();
+  const m = shifted.getUTCMonth();
+  return [Date.UTC(y, m, 1) - tzOffsetMinutes * 60000, Date.UTC(y, m + 1, 1) - tzOffsetMinutes * 60000];
+}
+
 export const emptyUsage = () => ({ counters: {}, months: {} });
 
 export function counterValue(usage, limitKey, now = Date.now(), tz = 360) {

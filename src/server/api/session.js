@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import { sessionCreateInputFor } from '../../shared/schemas/server.js';
 import { assertServerEnv } from '../env.js';
+import { auditWho } from '../audit/context.js';
 import { rateLimitKey } from '../ratelimit/limiter.js';
 import {
   assertAccountActive,
@@ -23,7 +24,7 @@ import { json, publicUser } from '../http/respond.js';
 const deleteQuery = z.object({ scope: z.enum(['this', 'all']).default('this') }).strict();
 const PER_USER_CREATE = { limit: 10, windowMs: 60_000 }; // a signed-in user never needs more than a few sessions a minute
 
-const who = (ctx) => ({ ip: ctx.ip, userAgent: ctx.request.headers.get('user-agent'), requestId: ctx.requestId });
+const who = auditWho;
 const sessionTarget = (uid) => ({ type: 'session', id: uid });
 
 async function createSession(ctx) {

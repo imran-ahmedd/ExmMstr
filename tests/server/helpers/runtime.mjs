@@ -2,6 +2,7 @@
 // Nothing here talks to the network. The fakes imitate the error CODES the Admin SDK throws, because the code under test branches on them.
 import { readServerEnv } from '../../../src/server/env.js';
 import { createRuntime } from '../../../src/server/runtime.js';
+import { FakeFirestore } from './firestore.mjs';
 
 export const ORIGIN = 'https://exam.test';
 export const T0 = Date.UTC(2026, 10, 21, 12, 0, 0);
@@ -80,40 +81,8 @@ export class FakeAuth {
   }
 }
 
-class FakeDoc {
-  constructor(store, path) {
-    this.store = store;
-    this.path = path;
-    this.id = path.split('/').pop();
-  }
-  async get() {
-    const data = this.store.docs.get(this.path);
-    return {
-      exists: data !== undefined,
-      id: this.id,
-      data: () => (data === undefined ? undefined : structuredClone(data)),
-    };
-  }
-  async set(data) {
-    if (this.store.failWrites) throw new Error('write refused (test)');
-    this.store.docs.set(this.path, structuredClone(data));
-  }
-}
-
-/** Just enough Firestore for the session and audit code: collection().doc(id?).get()/set(). */
-export class FakeDb {
-  constructor() {
-    this.docs = new Map();
-    this.failWrites = false;
-    this.seq = 0;
-  }
-  collection(name) {
-    return { doc: (id) => new FakeDoc(this, `${name}/${id ?? `auto${++this.seq}`}`) };
-  }
-  list(collection) {
-    return [...this.docs].filter(([p]) => p.startsWith(`${collection}/`)).map(([path, data]) => ({ path, ...data }));
-  }
-}
+/** The in-memory Firestore (tests/server/helpers/firestore.mjs). Kept under its old name so the earlier tests did not have to change. */
+export class FakeDb extends FakeFirestore {}
 
 export function makeRuntime({ env = {}, now, ...overrides } = {}) {
   const clock = { t: T0, now: () => clock.t, advance: (ms) => (clock.t += ms) };
@@ -169,3 +138,19 @@ export const cookieHeaderFrom = (response, name = '__Host-em_session') => {
   const raw = response.headers.getSetCookie().find((c) => c.startsWith(`${name}=`));
   return raw ? raw.split(';')[0] : null;
 };
+
+/** `name=value` for a session cookie that the fake Admin SDK accepts for `uid` (what a browser sends after sign-in). */
+export function sessionCookieFor(t, uid = 'u_alice', claims = {}) {
+  const nowSec = Math.floor(t.clock.now() / 1000);
+  const value = fakeToken({
+    sub: uid,
+    email: `${uid}@Example.test`,
+    email_verified: true,
+    name: `User ${uid}`,
+    kind: 'session',
+    iat: nowSec - 5,
+    exp: nowSec + 3600,
+    ...claims,
+  });
+  return `${t.env.cookie.name}=${value}`;
+}
