@@ -15,6 +15,7 @@ import { httpError } from '../http/errors.js';
 import { defineRoute } from '../http/route.js';
 import { json } from '../http/respond.js';
 import { membershipId } from '../data/tenant.js';
+import { runTransaction } from '../data/transaction.js';
 import { usageRef } from '../data/usage.js';
 
 const PER_USER = { limit: 20, windowMs: 60_000 };
@@ -25,7 +26,7 @@ export async function createInstitution(ctx) {
   const db = runtime.db();
   const cap = env.limits.maxInstitutionsPerUser;
 
-  const id = await db.runTransaction(async (tx) => {
+  const id = await runTransaction(db, async (tx) => {
     // reads first (a Firestore transaction may not read after it wrote)
     const owned = (await tx.get(db.collection('institutions').where('createdBy', '==', user.uid).count())).data().count;
     if (owned >= cap)

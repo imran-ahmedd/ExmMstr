@@ -155,6 +155,40 @@ test('POST /api/institutions on the real server: cross-site is 403, no cookie is
   assert.equal(withCookie.headers.getSetCookie().length, 0);
 });
 
+test('POST /api/questions on the real server: cross-site is 403, no cookie is 401, a cookie without Admin credentials is 503, other methods are 405', async () => {
+  const body = JSON.stringify({
+    institutionId: 'inst1',
+    questions: [{ type: 'mcq', marks: 1, data: '{"stem":"x"}' }],
+  });
+  const foreign = await call('/api/questions', {
+    method: 'POST',
+    headers: sameSite({ origin: 'https://evil.example' }),
+    body,
+  });
+  assert.equal(foreign.status, 403);
+  assert.equal((await foreign.json()).error.code, 'csrf_failed');
+
+  const anonymous = await call('/api/questions', { method: 'POST', headers: sameSite(), body });
+  assert.equal(anonymous.status, 401);
+  assert.equal((await anonymous.json()).error.code, 'unauthenticated');
+
+  const withCookie = await call('/api/questions', {
+    method: 'POST',
+    headers: sameSite({ cookie: '__Host-em_session=aaaa.bbbb.cccc' }),
+    body,
+  });
+  assert.equal(withCookie.status, 503, 'nothing can be verified without credentials, and nothing is stored');
+  assert.equal((await withCookie.json()).error.code, 'server_not_configured');
+  assert.equal(withCookie.headers.getSetCookie().length, 0);
+
+  for (const method of ['GET', 'PUT', 'PATCH', 'DELETE'])
+    assert.equal(
+      (await call('/api/questions', { method, headers: sameSite() })).status,
+      405,
+      `${method} must not exist`,
+    );
+});
+
 test('rate limiting works on the real server: the 61st sign-in attempt from one address in a minute gets 429', async () => {
   const ip = freshIp();
   const codes = [];

@@ -9,7 +9,7 @@
 // Institutions created by the old app have no usage document. The first server-side write COUNTS what is really there (count
 // aggregations: one read per thousand documents) and stores it with that write. This is the additive migration of data (M4): nothing
 // is rewritten, nothing needs a big-bang script, and a script (not run against any real project) can seed them early if wanted.
-import { applyUsage, emptyUsage, monthBounds, monthKey } from '../../shared/plans/index.js';
+import { applyUsage, checkLimit, emptyUsage, monthBounds, monthKey } from '../../shared/plans/index.js';
 import { httpError } from '../http/errors.js';
 import { Timestamp } from '../firebase/admin.js';
 
@@ -49,6 +49,30 @@ export async function readUsage(tx, db, institutionId, now) {
     return { ref, existed: true, usage: { counters: { ...d.counters }, months: { ...d.months } } };
   }
   return { ref, existed: false, usage: await countRealUsage(tx, db, institutionId, now) };
+}
+
+// Limit keys whose stored value is a plain counter that can be recounted from real documents.
+const RECOUNTABLE = new Set(['users', 'papers', 'questions']);
+
+/**
+ * Reads the counters and checks one limit. When the check would REFUSE, the real documents are counted once before the refusal stands:
+ * the old client still deletes documents without telling the counters, so a stored counter can be too high, and a customer must never
+ * be refused for room they actually have. (Once the rules stop direct deletes, R3, the counters cannot drift this way.)
+ * All of this is reads; the caller stages the writes afterwards. `loaded.dirty` says the counters in `loaded.usage` differ from what is
+ * stored and should be written even when the request itself is refused.
+ */
+export async function checkAndCount(tx, db, { institutionId, entitlements, key, delta, now }) {
+  const loaded = await readUsage(tx, db, institutionId, now);
+  loaded.dirty = !loaded.existed; // a first-time count is worth keeping
+  let verdict = checkLimit(entitlements, loaded.usage, key, delta, now);
+  if (!verdict.ok && verdict.code === 'LIMIT_EXCEEDED' && RECOUNTABLE.has(key) && loaded.existed) {
+    const real = await countRealUsage(tx, db, institutionId, now);
+    const stored = JSON.stringify(loaded.usage.counters);
+    loaded.usage = { counters: { ...loaded.usage.counters, ...real.counters }, months: loaded.usage.months };
+    loaded.dirty = loaded.dirty || JSON.stringify(loaded.usage.counters) !== stored;
+    verdict = checkLimit(entitlements, loaded.usage, key, delta, now);
+  }
+  return { loaded, verdict };
 }
 
 /** Applies `changes` ([{ key, delta }]) to the counters read by readUsage() and stages the write in `tx`. */

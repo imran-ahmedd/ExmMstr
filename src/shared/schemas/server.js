@@ -199,3 +199,87 @@ export const recoveryCodeInput = z
 export const staffCreateInput = z
   .object({ email: emailSchema, roleId: z.enum(PLATFORM_ROLES), displayName: textSchema(80, { min: 2 }) })
   .strict();
+
+// ---- questions (the bank)
+// The browser keeps packing a question exactly as the old client did (searchText, fingerprint, `data` = the body as JSON text); the server
+// validates the result field by field and adds everything that must not come from the browser: owner, status, version, timestamps, ids.
+// QUESTION_TYPE_IDS mirrors src/legacy/constants/questionTypes.js; a test fails if the two lists ever differ.
+export const QUESTION_TYPE_IDS = [
+  'mcq',
+  'cq',
+  'short',
+  'broad',
+  'fill',
+  'tf',
+  'matching',
+  'math',
+  'practical',
+  'comprehension',
+  'case_study',
+  'diagram',
+  'map',
+  'grammar',
+  'translation',
+  'ordering',
+  'assertion',
+  'numeric',
+  'programming',
+  'custom',
+];
+export const DIFFICULTY_IDS = ['easy', 'medium', 'hard'];
+export const QUESTIONS_PER_REQUEST = 50;
+export const QUESTION_DATA_MAX = 30_000; // characters of JSON text for one question body
+export const ANSWER_KEY_MAX = 20_000;
+
+const jsonObjectText = (max) =>
+  z
+    .string()
+    .min(2)
+    .max(max)
+    .refine((text) => {
+      try {
+        const value = JSON.parse(text);
+        return value !== null && typeof value === 'object' && !Array.isArray(value);
+      } catch {
+        return false;
+      }
+    }, 'Must be a JSON object');
+
+export const questionDraft = z
+  .object({
+    type: z.enum(QUESTION_TYPE_IDS),
+    marks: z.number().finite().min(0).max(1000),
+    difficulty: z.enum(DIFFICULTY_IDS).optional().default('medium'),
+    tags: z
+      .array(textSchema(50, { min: 1 }))
+      .max(20)
+      .optional()
+      .default([]),
+    searchText: longTextSchema(6000).optional().default(''),
+    fingerprint: z
+      .string()
+      .max(80)
+      .regex(/^[\w:.-]*$/, 'Not a fingerprint')
+      .optional()
+      .default(''),
+    data: jsonObjectText(QUESTION_DATA_MAX),
+    className: optionalText(120),
+    group: optionalText(120),
+    department: optionalText(120),
+    subject: optionalText(120),
+    chapter: optionalText(160),
+    topic: optionalText(160),
+    // the answer key lives in its own protected collection; it is an object whose shape depends on the type
+    key: z
+      .record(z.string(), z.unknown())
+      .refine((key) => JSON.stringify(key).length <= ANSWER_KEY_MAX, 'Answer key is too large')
+      .optional(),
+  })
+  .strict();
+
+export const questionsCreateInput = z
+  .object({
+    institutionId: idSchema,
+    questions: z.array(questionDraft).min(1).max(QUESTIONS_PER_REQUEST),
+  })
+  .strict();

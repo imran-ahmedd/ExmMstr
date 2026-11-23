@@ -23,7 +23,8 @@ export function entitlementsOf(institution, now = Date.now()) {
 const notFound = () => httpError.notFound('institution_not_found', 'Institution not found.');
 
 /**
- * Loads the caller's membership and the institution (two reads) and checks one permission from the tenant matrix.
+ * Loads the caller's membership and the institution (two reads) and checks one permission (or a list: all are needed) from the
+ * tenant matrix.
  * @returns {{ role: string, institution: object, entitlements: object }}
  */
 export async function loadAccess(tx, db, { uid, institutionId, permission, now }) {
@@ -35,8 +36,9 @@ export async function loadAccess(tx, db, { uid, institutionId, permission, now }
   // The document id already ties the membership to (uid, institution); checking the fields too refuses a hand-edited record.
   if (!institution.exists || !m || m.uid !== uid || m.institutionId !== institutionId || !TENANT_ROLES.includes(m.role))
     throw notFound();
-  if (permission && !roleCan(m.role, permission))
-    throw httpError.forbidden('forbidden', 'Your role does not allow this.', { details: { permission } });
+  for (const needed of [permission].flat().filter(Boolean))
+    if (!roleCan(m.role, needed))
+      throw httpError.forbidden('forbidden', 'Your role does not allow this.', { details: { permission: needed } });
   const data = institution.data();
   return { role: m.role, institution: { id: institutionId, ...data }, entitlements: entitlementsOf(data, now) };
 }

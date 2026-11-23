@@ -3,19 +3,10 @@ import { db } from '../firebase/config.js';
 import { col, ref, ts, snapList, commit, keyDoc, millis } from './db.js';
 import { newId } from '../utils/id.js';
 import { stripUndefined } from '../utils/object.js';
-import { questionMarks } from '../utils/marks.js';
-import { searchTextOf, fingerprintOf } from '../utils/question.js';
+import { fingerprintOf } from '../utils/question.js';
+import { META, packQuestion } from '../utils/questionPack.js';
 
-const META = ['className', 'group', 'department', 'subject', 'chapter', 'topic'];
-
-export function packQuestion(q, institutionId) {
-  const out = {
-    institutionId, type: q.type, marks: questionMarks(q), difficulty: q.difficulty || 'medium', tags: q.tags || [],
-    searchText: searchTextOf(q), fingerprint: fingerprintOf(q), data: JSON.stringify(q.body || {}),
-  };
-  META.forEach((k) => { out[k] = q[k] || ''; });
-  return out;
-}
+export { packQuestion };
 
 export function unpackQuestion(id, d) {
   const { data, ...rest } = d;

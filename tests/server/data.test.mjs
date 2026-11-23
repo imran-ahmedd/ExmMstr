@@ -6,7 +6,8 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { FakeFirestore } from './helpers/firestore.mjs';
 import { HttpError } from '../../src/server/http/errors.js';
 import { entitlementsOf, loadAccess, membershipId } from '../../src/server/data/tenant.js';
-import { limitError, readUsage, stageUsage, usageRef } from '../../src/server/data/usage.js';
+import { checkAndCount, limitError, readUsage, stageUsage, usageRef } from '../../src/server/data/usage.js';
+import { MAX_ATTEMPTS, runTransaction } from '../../src/server/data/transaction.js';
 import { checkLimit, monthBounds } from '../../src/shared/plans/index.js';
 
 const NOW = Date.UTC(2026, 10, 22, 6, 0, 0); // 12:00 in Dhaka, 22 November 2026
@@ -236,4 +237,60 @@ test('the last free slot: two requests racing for it cannot both succeed (transa
     100,
     'the counter and the real count agree',
   );
+});
+
+test('contention that outlasts the retries is a retryable 503 "busy"; other errors and deliberate refusals pass through untouched', async () => {
+  const db = new FakeFirestore();
+  const error = await refusal(
+    runTransaction(db, async (tx) => {
+      await tx.get(db.doc('c/x'));
+      await db.doc('c/x').set({ n: Math.random() }); // somebody else changes what we read, every single time
+      tx.set(db.doc('c/y'), { n: 1 });
+    }),
+  );
+  assert.deepEqual(
+    [error.status, error.code, error.headers['Retry-After'], error.details],
+    [503, 'busy', '1', { retryAfterSec: 1 }],
+  );
+  assert.equal(db.stats.retries, MAX_ATTEMPTS - 1, 'it tried the full number of times first');
+  assert.equal((await db.doc('c/y').get()).exists, false, 'and wrote nothing');
+  await assert.rejects(
+    runTransaction(db, async () => {
+      throw new Error('boom');
+    }),
+    /boom/,
+  );
+  const mine = await refusal(
+    runTransaction(db, async () => {
+      throw limitError({ ok: false, code: 'LIMIT_EXCEEDED', key: 'papers', limit: 5, used: 5, remaining: 0 });
+    }),
+  );
+  assert.equal(mine.code, 'plan_limit_exceeded');
+});
+
+test('checkAndCount: recounts real documents before refusing, only for counters, and says when the stored numbers should be rewritten', async () => {
+  const db = new FakeFirestore();
+  await seed(db, { plan: 'free', questions: 4 });
+  const run = (usageDoc, key = 'questions', delta = 1) =>
+    (async () => {
+      if (usageDoc) await db.doc('usage/inst1').set({ counters: usageDoc, months: {} });
+      return db.runTransaction(async (tx) => {
+        const got = await loadAccess(tx, db, { uid: 'u_admin', institutionId: 'inst1', now: NOW });
+        return checkAndCount(tx, db, { institutionId: 'inst1', entitlements: got.entitlements, key, delta, now: NOW });
+      });
+    })();
+  const stale = await run({ members: 1, papers: 0, questions: 100 });
+  assert.equal(stale.verdict.ok, true, 'room, once the real 4 are counted');
+  assert.deepEqual([stale.loaded.usage.counters.questions, stale.loaded.dirty], [4, true]);
+  const exact = await run({ members: 1, papers: 0, questions: 4 });
+  assert.deepEqual([exact.verdict.ok, exact.loaded.dirty], [true, false], 'accurate numbers are left alone');
+  const fresh = await run(null, 'questions', 1);
+  assert.equal(fresh.loaded.existed, true);
+  await db.doc('usage/inst1').delete();
+  const first = await run(null);
+  assert.deepEqual([first.loaded.existed, first.loaded.dirty, first.loaded.usage.counters.questions], [false, true, 4]);
+  // exports are monthly, not recountable counters: a refusal there stands without a recount
+  const full = await run({ members: 1, papers: 0, questions: 4 }, 'exportsPerMonth', 99);
+  assert.equal(full.verdict.ok, false);
+  assert.equal(full.loaded.dirty, false);
 });
