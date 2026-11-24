@@ -63,6 +63,12 @@ export async function listMyInvitations(email) {
 }
 
 export async function acceptInvitation(inv, user) {
+  if (serverWritesOn()) {
+    // only the invitation is named: the server reads the institution and the role from it, checks that it is addressed to the signed-in,
+    // verified e-mail and still pending, checks the plan has room for another member, and creates the membership itself
+    await serverWrite('/invitations/accept', { invitationId: inv.id });
+    return;
+  }
   const batch = writeBatch(db);
   batch.set(ref('memberships', `${user.uid}_${inv.institutionId}`), {
     uid: user.uid, institutionId: inv.institutionId, role: inv.role, invitationId: inv.id,

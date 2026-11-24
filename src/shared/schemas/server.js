@@ -68,6 +68,9 @@ export const institutionCreateInput = z
 export const inviteCreateInput = z
   .object({ institutionId: idSchema, email: emailSchema, role: z.enum(TENANT_ROLES) })
   .strict();
+// Accepting names ONLY the invitation. Which institution, which role and which e-mail are read from the stored invitation, never from the
+// request: a modified browser cannot join a different institution or pick a better role than the one it was invited with.
+export const invitationAcceptInput = z.object({ invitationId: idSchema }).strict();
 export const memberRoleChangeInput = z
   .object({ institutionId: idSchema, uid: idSchema, role: z.enum(TENANT_ROLES) })
   .strict();

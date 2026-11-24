@@ -21,12 +21,13 @@ import {
   serverWritesOn,
   startServerSession,
 } from '../src/legacy/services/serverApi.js';
-import { createInstitution } from '../src/legacy/services/institutionService.js';
+import { acceptInvitation, createInstitution } from '../src/legacy/services/institutionService.js';
 import { createQuestion, createQuestionsBulk } from '../src/legacy/services/questionService.js';
 import { createPaper } from '../src/legacy/services/paperService.js';
 import { logout } from '../src/legacy/services/authService.js';
 import { INSTITUTION_TYPE_IDS, QUESTIONS_PER_REQUEST } from '../src/shared/schemas/server.js';
 import { institutionRoutes } from '../src/server/api/institutions.js';
+import { invitationRoutes } from '../src/server/api/invitations.js';
 import { paperRoutes } from '../src/server/api/papers.js';
 import { questionRoutes } from '../src/server/api/questions.js';
 import { sessionRoutes } from '../src/server/api/session.js';
@@ -41,6 +42,7 @@ function browser() {
   const routes = {
     '/session': sessionRoutes(t.runtime),
     '/institutions': institutionRoutes(t.runtime),
+    '/invitations/accept': invitationRoutes(t.runtime),
     '/questions': questionRoutes(t.runtime),
     '/papers': paperRoutes(t.runtime),
   };
@@ -110,6 +112,27 @@ async function seedTenant(t, { id = 'inst1', plan = 'free', members = { u_alice:
   for (let i = 0; i < papers; i++) await t.db.doc(`questionPapers/${id}-seed${i}`).set({ institutionId: id });
 }
 
+// What the Onboarding page holds for an invitation: the stored document plus its id (institutionService.listMyInvitations).
+const storedInvitation = (over = {}) => ({
+  institutionId: 'inst1',
+  institutionName: 'School',
+  email: 'u_bob@example.test',
+  role: 'teacher',
+  status: 'pending',
+  invitedBy: 'u_owner',
+  createdAt: 0,
+  ...over,
+});
+async function seedInvitation(t, id = 'inv1', over = {}) {
+  await t.db.doc(`invitations/${id}`).set(storedInvitation(over));
+  return { id, ...storedInvitation(over) };
+}
+const bob = (t) => ({
+  ...firebaseUser(t, { sub: 'u_bob', email: 'u_bob@example.test', name: 'Bob' }, 'u_bob'),
+  email: 'U_Bob@Example.test',
+  displayName: 'Bob',
+});
+
 // what PaperLibrary.create() hands to createPaper()
 const paperArgs = (institutionId, templateId = 'classic', title = 'Half yearly') => {
   const tpl = BUILTIN_TEMPLATES.find((x) => x.id === templateId);
@@ -164,6 +187,7 @@ test('switch off: the creates never call the server (they take the old Firestore
       await refusal(createQuestion('inst1', 'u_alice', q, null));
       await refusal(createQuestionsBulk('inst1', 'u_alice', [{ question: q, key: null }]));
       await refusal(createInstitution(firebaseUser(b.t), { name: 'School', type: 'school' }));
+      await refusal(acceptInvitation({ id: 'inv1', ...storedInvitation() }, bob(b.t)));
       assert.equal(await startServerSession(firebaseUser(b.t)), false);
       await endServerSession();
       await refusal(logout()); // signs out of Firebase (not configured here, so it fails) after doing nothing on the server
@@ -386,6 +410,111 @@ test('a role without the permission is refused by the server, whatever the app s
     const deniedQuestion = await refusal(createQuestion('inst1', 'u_view', sampleItems()[0], null));
     assert.equal(deniedQuestion.code, 'forbidden');
     assert.equal(b.t.db.list('questionPapers').length + b.t.db.list('questionBank').length, 0);
+  });
+});
+
+test('accepting an invitation: the app names only the invitation; the server creates the membership and marks the invitation accepted', async () => {
+  const b = browser();
+  await run(b, async () => {
+    await seedTenant(b.t, { members: { u_owner: 'institution_admin' } });
+    const invitation = await seedInvitation(b.t);
+    const me = bob(b.t);
+    await startServerSession(me);
+    b.calls.length = 0;
+    const result = await acceptInvitation(invitation, me);
+    assert.equal(result, undefined, 'the old function returned nothing');
+    assert.deepEqual(
+      b.calls.map((c) => `${c.method} ${c.path}`),
+      ['POST /invitations/accept'],
+    );
+    assert.deepEqual(
+      b.calls[0].body,
+      { invitationId: 'inv1' },
+      'no institution, role, address or user is sent: the server reads those from the invitation and the session',
+    );
+    const { createdAt, ...member } = (await b.t.db.doc('memberships/u_bob_inst1').get()).data();
+    assert.ok(createdAt);
+    assert.deepEqual(member, {
+      uid: 'u_bob',
+      institutionId: 'inst1',
+      role: 'teacher',
+      invitationId: 'inv1',
+      displayName: 'Bob',
+      email: 'u_bob@example.test',
+      photoURL: '',
+    });
+    const stored = (await b.t.db.doc('invitations/inv1').get()).data();
+    assert.deepEqual([stored.status, stored.acceptedBy], ['accepted', 'u_bob']);
+    assert.equal((await b.t.db.doc('usage/inst1').get()).data().counters.members, 2);
+  });
+});
+
+test("an invitation the server refuses reaches the app in the server's own words, and each of those words has a Bengali text", async () => {
+  const b = browser();
+  await run(b, async () => {
+    await seedTenant(b.t, { members: { u_owner: 'institution_admin', u_a: 'teacher', u_b: 'teacher' } }); // free plan: full at three
+    const invitation = await seedInvitation(b.t);
+    const me = bob(b.t);
+    await startServerSession(me);
+    configureServerApi({ currentUser: () => me });
+    b.calls.length = 0;
+
+    const full = await refusal(acceptInvitation(invitation, me));
+    assert.ok(full instanceof ServerApiError);
+    assert.deepEqual(
+      [full.status, full.code, full.message],
+      [
+        403,
+        'plan_limit_exceeded',
+        'This institution cannot add another member on its current plan. Ask an institution admin.',
+      ],
+    );
+    assert.equal(full.details, undefined, "an outsider is not shown the institution's numbers");
+    assert.deepEqual(
+      b.calls.map((c) => c.path),
+      ['/invitations/accept'],
+      'a refusal is final: no session repair, no second try',
+    );
+    assert.equal((await b.t.db.doc('memberships/u_bob_inst1').get()).exists, false);
+
+    const missing = await refusal(acceptInvitation({ ...invitation, id: 'nobody' }, me));
+    assert.deepEqual(
+      [missing.status, missing.code, missing.message],
+      [404, 'invitation_not_found', 'This invitation was not found.'],
+    );
+
+    await b.t.db.doc('invitations/inv1').set(storedInvitation({ status: 'declined' }));
+    const answered = await refusal(acceptInvitation(invitation, me));
+    assert.deepEqual(
+      [answered.status, answered.code, answered.message],
+      [409, 'invitation_not_pending', 'This invitation has already been answered.'],
+    );
+
+    await b.t.db.doc('invitations/inv1').set(storedInvitation({ role: 'owner' }));
+    const invalid = await refusal(acceptInvitation(invitation, me));
+    assert.deepEqual([invalid.status, invalid.code], [409, 'invitation_invalid']);
+
+    await b.t.db.doc('invitations/inv1').set(storedInvitation());
+    await b.t.db.doc('memberships/u_bob_inst1').set({ uid: 'u_bob', institutionId: 'inst1', role: 'viewer' });
+    const already = await refusal(acceptInvitation(invitation, me));
+    assert.deepEqual(
+      [already.status, already.code, already.message],
+      [409, 'already_member', 'You are already a member of this institution.'],
+    );
+
+    // every text the endpoint can show a person is one the app can translate; the list is checked against the endpoint's source
+    const source = readFileSync(new URL('../src/server/api/invitations.js', import.meta.url), 'utf8');
+    for (const message of [
+      full.message,
+      missing.message,
+      answered.message,
+      invalid.message,
+      already.message,
+      'Verify your email address before accepting an invitation.',
+    ]) {
+      assert.ok(bn[message], `no Bengali text for: ${message}`);
+      assert.ok(source.includes(message), `the endpoint no longer says: ${message}`);
+    }
   });
 });
 

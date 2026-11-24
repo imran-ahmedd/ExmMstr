@@ -804,5 +804,11 @@ export default {
  "This template does not exist.": "এই টেমপ্লেটটি নেই।",
  "Too many changes at once. Try again in a moment.": "একসাথে অনেক পরিবর্তন হচ্ছে। একটু পরে আবার চেষ্টা করুন।",
  "Your plan has ended. Renew it to add more.": "আপনার প্ল্যানের মেয়াদ শেষ হয়েছে। আরও যোগ করতে নবায়ন করুন।",
+ "This invitation was not found.": "এই আমন্ত্রণটি পাওয়া যায়নি।",
+ "This invitation has already been answered.": "এই আমন্ত্রণের উত্তর ইতিমধ্যে দেওয়া হয়েছে।",
+ "This invitation is not valid any more. Ask an institution admin to send a new one.": "এই আমন্ত্রণটি আর বৈধ নেই। প্রতিষ্ঠানের অ্যাডমিনকে নতুন আমন্ত্রণ পাঠাতে বলুন।",
+ "You are already a member of this institution.": "আপনি ইতিমধ্যে এই প্রতিষ্ঠানের সদস্য।",
+ "This institution cannot add another member on its current plan. Ask an institution admin.": "বর্তমান প্ল্যানে এই প্রতিষ্ঠান আর কোনো সদস্য যোগ করতে পারবে না। প্রতিষ্ঠানের অ্যাডমিনকে জানান।",
+ "Verify your email address before accepting an invitation.": "আমন্ত্রণ গ্রহণ করার আগে আপনার ইমেইল ঠিকানা যাচাই করুন।",
  "The free daily database limit is used up. Loading and saving are paused until it resets (around 1–2 PM Bangladesh time). Changes made now may not be saved.": "বিনামূল্যের দৈনিক ডেটাবেস সীমা শেষ হয়ে গেছে। রিসেট না হওয়া পর্যন্ত (বাংলাদেশ সময় প্রায় দুপুর ১–২টা) লোড ও সেভ বন্ধ থাকবে। এখন করা পরিবর্তন সেভ নাও হতে পারে।",
 };
