@@ -57,7 +57,8 @@ const RECOUNTABLE = new Set(['users', 'papers', 'questions']);
 /**
  * Reads the counters and checks one limit. When the check would REFUSE, the real documents are counted once before the refusal stands:
  * the old client still deletes documents without telling the counters, so a stored counter can be too high, and a customer must never
- * be refused for room they actually have. (Once the rules stop direct deletes, R3, the counters cannot drift this way.)
+ * be refused for room they actually have. (Deletes stay in the browser under today's rules and under R3 alike: R3 stops direct CREATES,
+ * which is what keeps a counter from being too LOW. A server-side delete is future work; until then this recount keeps the counters honest.)
  * All of this is reads; the caller stages the writes afterwards. `loaded.dirty` says the counters in `loaded.usage` differ from what is
  * stored and should be written even when the request itself is refused.
  */

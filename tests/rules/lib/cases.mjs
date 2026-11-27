@@ -5,6 +5,10 @@
 // weaknesses (marked `weakness`), so that tightening them in work packages 2.6 (R1-R3) shows up as a deliberate, reviewed change.
 //
 // Pure: no Firebase imports. The emulator runner is tests/rules/characterization.rules.mjs.
+//
+// buildCases() with no argument is exactly the characterization of the current rules. The prepared tightened rules (migration step R3,
+// tests/rules/lib/r3.mjs) reuse the same table through three options: `overrides` replace parts of a scenario (a new expectation, new
+// data), `extend` adds scenarios that only make sense for them, and `actors` supplies a bigger cast.
 import {
   PAPER_FULL_ACCESS,
   PUBLISHED_STATUSES,
@@ -14,7 +18,7 @@ import {
 } from '../../../src/shared/permissions/tenant.js';
 import { ACADEMIC, INST, OTHER_INST, SEED, ACTORS } from './fixtures.mjs';
 
-export const EVERYONE = ['anon', 'outsider', ...TENANT_ROLES, 'teacher2', 'adminB', 'super'];
+export const EVERYONE = ['anon', 'outsider', ...TENANT_ROLES, 'teacher2', 'unknownRole', 'adminB', 'super'];
 
 // ---- predicates on an actor (role = role in INST, null = not a member)
 const can = (a, perm) => {
@@ -45,18 +49,22 @@ const paperDeletable = (a, p) =>
   isAdmin(a) || (can(a, 'papers.create') && p.createdBy === a.uid && p.status === 'draft');
 
 // ---------------------------------------------------------------------------------------------------------------------------
-export function buildCases() {
+export function buildCases({ overrides = [], extend, actors: actorTable = ACTORS } = {}) {
   const cases = [];
+  const matched = new Set(); // overrides that changed at least one scenario
 
   /**
    * One scenario expanded over its actors.
    * op: get | list | create | update | delete | batch
    * path / data / writes may be functions of the actor. `allowed(actor, key)` is the characterised outcome.
    */
-  function scenario(group, name, spec) {
+  function scenario(group, name, baseSpec) {
+    const override = overrides.find((o) => o.group === group && o.name === name);
+    if (override) matched.add(override);
+    const spec = override ? { ...baseSpec, ...override.patch } : baseSpec;
     const { op, actors = EVERYONE, allowed, weakness, note } = spec;
     for (const key of actors) {
-      const actor = { ...ACTORS[key], key };
+      const actor = { ...actorTable[key], key };
       const resolve = (v) => (typeof v === 'function' ? v(actor, key) : v);
       const path = resolve(spec.path);
       const data = resolve(spec.data);
@@ -71,12 +79,13 @@ export function buildCases() {
         path,
         data,
         writes,
-        query: spec.query,
+        query: resolve(spec.query),
         collection: spec.collection,
         expect: !!allowed(actor, key),
         touched: [...touched, ...(spec.touched ?? [])],
         ...(weakness ? { weakness } : {}),
         ...(note ? { note } : {}),
+        ...(override ? { override: override.reason } : {}),
       });
     }
   }
@@ -136,6 +145,7 @@ export function buildCases() {
     ['with aiUsed 5', { aiUsed: 5 }],
     ['with a 1-character name', { name: 'A' }],
     ['with a non-string name', { name: 12345 }],
+    ['with a list as the name', { name: ['A', 'B'] }],
   ])
     scenario('institutions', `create ${label}`, {
       op: 'create',
@@ -144,6 +154,14 @@ export function buildCases() {
       actors: only('outsider'),
       allowed: () => false,
     });
+  scenario('institutions', 'create with a 2-character name', {
+    op: 'create',
+    path: 'institutions/instNew',
+    data: (a) => ({ name: 'AB', createdBy: uidOf(a), plan: 'free', aiUsed: 0 }),
+    actors: only('outsider'),
+    allowed: () => true,
+    weakness: 'R1: part of the unmetered institution creation',
+  });
   scenario('institutions', 'create without a plan field', {
     op: 'create',
     path: 'institutions/instNew',
@@ -189,6 +207,21 @@ export function buildCases() {
     allowed: (a) => isMember(a) || isSuper(a),
     note: 'query semantics: the rule must hold for every possible result of the query',
   });
+  scenario('memberships', 'list your own memberships', {
+    op: 'list',
+    collection: 'memberships',
+    query: (a) => ({ field: 'uid', value: uidOf(a) }),
+    allowed: signedIn,
+    note: 'loadMemberships() in institutionService.js: how a signed-in person finds their institutions; query semantics',
+  });
+  scenario('memberships', "list somebody else's memberships", {
+    op: 'list',
+    collection: 'memberships',
+    query: { field: 'uid', value: 'u_teacher' },
+    actors: only('anon', 'outsider', 'viewer', 'teacher', 'institution_admin', 'super'),
+    allowed: (a) => a.uid === 'u_teacher' || isSuper(a),
+    note: 'query semantics: the administrator of the same institution cannot be proven from a query on uid alone',
+  });
   scenario('memberships', 'bootstrap: create an institution and your admin membership in one batch', {
     op: 'batch',
     writes: (a) => [
@@ -228,18 +261,61 @@ export function buildCases() {
   ])
     scenario('memberships', label, { op: 'batch', writes, actors: only('outsider'), allowed: () => false });
 
-  const joinData = { uid: 'u_invitee', institutionId: INST, role: 'teacher', invitationId: 'inv1' };
+  // Everybody joins as THEMSELVES (own uid, own membership id), so that the invitation decides and not a uid mismatch.
+  const joinAs = (a, over = {}) => ({
+    uid: uidOf(a),
+    institutionId: INST,
+    role: 'teacher',
+    invitationId: 'inv1',
+    ...over,
+  });
+  const joinPath = (a, inst = INST) => `memberships/${uidOf(a)}_${inst}`;
   scenario('memberships', 'join through a pending invitation', {
     op: 'create',
-    path: `memberships/u_invitee_${INST}`,
-    data: joinData,
-    actors: only('anon', 'invitee', 'inviteeUnverified', 'outsider', 'viewer'),
+    path: (a) => joinPath(a),
+    data: (a) => joinAs(a),
+    actors: only('anon', 'invitee', 'inviteeUnverified', 'outsider', 'adminB', 'super'),
     allowed: (a, key) => key === 'invitee',
+  });
+  scenario('memberships', "join in the invited person's name", {
+    op: 'create',
+    path: `memberships/u_invitee_${INST}`,
+    data: { uid: 'u_invitee', institutionId: INST, role: 'teacher', invitationId: 'inv1' },
+    actors: only('anon', 'outsider', 'viewer'),
+    allowed: () => false,
   });
   scenario('memberships', 'join with a role the invitation does not grant', {
     op: 'create',
-    path: `memberships/u_invitee_${INST}`,
-    data: { ...joinData, role: 'institution_admin' },
+    path: (a) => joinPath(a),
+    data: (a) => joinAs(a, { role: 'institution_admin' }),
+    actors: only('invitee'),
+    allowed: () => false,
+  });
+  scenario('memberships', 'join through an invitation that was already used', {
+    op: 'create',
+    path: (a) => joinPath(a),
+    data: (a) => joinAs(a, { invitationId: 'inv_done' }),
+    actors: only('invitee'),
+    allowed: () => false,
+  });
+  scenario('memberships', 'join an institution the invitation is not for', {
+    op: 'create',
+    path: (a) => joinPath(a, OTHER_INST),
+    data: (a) => joinAs(a, { institutionId: OTHER_INST }),
+    actors: only('invitee'),
+    allowed: () => false,
+  });
+  scenario('memberships', 'join with an invitation that does not exist', {
+    op: 'create',
+    path: (a) => joinPath(a),
+    data: (a) => joinAs(a, { invitationId: 'inv_missing' }),
+    actors: only('invitee'),
+    allowed: () => false,
+  });
+  scenario('memberships', 'join without naming an invitation', {
+    op: 'create',
+    path: (a) => joinPath(a),
+    data: (a) => ({ uid: uidOf(a), institutionId: INST, role: 'teacher' }),
     actors: only('invitee'),
     allowed: () => false,
   });
@@ -273,7 +349,24 @@ export function buildCases() {
   scenario('invitations', 'read', {
     op: 'get',
     path: 'invitations/inv1',
+    actors: [...EVERYONE, 'invitee', 'inviteeUnverified'],
     allowed: (a, key) => key === 'invitee' || isAdmin(a),
+  });
+  scenario('invitations', 'list your own pending invitations', {
+    op: 'list',
+    collection: 'invitations',
+    query: { field: 'email', value: 'invitee@example.test', also: { status: 'pending' } },
+    actors: only('anon', 'invitee', 'inviteeUnverified', 'outsider', 'institution_admin', 'super'),
+    allowed: (a, key) => key === 'invitee',
+    note: 'listMyInvitations() in institutionService.js; query semantics',
+  });
+  scenario('invitations', 'list the pending invitations of the institution', {
+    op: 'list',
+    collection: 'invitations',
+    query: { field: 'institutionId', value: INST, also: { status: 'pending' } },
+    actors: only('anon', 'invitee', 'outsider', 'teacher', 'institution_admin', 'adminB', 'super'),
+    allowed: isAdmin,
+    note: 'listInvitations() in institutionService.js; query semantics',
   });
   scenario('invitations', 'create', {
     op: 'create',
@@ -319,7 +412,14 @@ export function buildCases() {
     op: 'update',
     path: 'invitations/inv1',
     data: { status: 'accepted', acceptedBy: 'u_invitee', respondedAt: 1700000000000 },
-    actors: only('invitee', 'inviteeUnverified', 'outsider', 'teacher', 'viewer'),
+    actors: only('anon', 'invitee', 'inviteeUnverified', 'outsider', 'teacher', 'viewer'),
+    allowed: (a, key) => key === 'invitee',
+  });
+  scenario('invitations', 'decline (status, acceptedBy, respondedAt only)', {
+    op: 'update',
+    path: 'invitations/inv1',
+    data: { status: 'declined', acceptedBy: 'u_invitee', respondedAt: 1700000000000 },
+    actors: only('anon', 'invitee', 'inviteeUnverified', 'outsider', 'teacher', 'viewer'),
     allowed: (a, key) => key === 'invitee',
   });
   scenario('invitations', 'accept and change the role in the same write', {
@@ -327,6 +427,20 @@ export function buildCases() {
     path: 'invitations/inv1',
     data: { status: 'accepted', role: 'institution_admin' },
     actors: only('invitee'),
+    allowed: () => false,
+  });
+  scenario('invitations', 'decline and change the role in the same write', {
+    op: 'update',
+    path: 'invitations/inv1',
+    data: { status: 'declined', role: 'institution_admin' },
+    actors: only('invitee'),
+    allowed: () => false,
+  });
+  scenario('invitations', 'answer an invitation that was already answered', {
+    op: 'update',
+    path: 'invitations/inv_done',
+    data: { status: 'declined', acceptedBy: 'u_invitee', respondedAt: 1700000000000 },
+    actors: only('invitee', 'inviteeUnverified'),
     allowed: () => false,
   });
   scenario('invitations', 'set a status other than accepted/declined', {
@@ -428,6 +542,12 @@ export function buildCases() {
     data: { text: 'Edited' },
     allowed: (a) => can(a, 'questions.edit_all') || (can(a, 'questions.create') && a.uid === 'u_teacher'),
   });
+  scenario('questionBank', 'edit your own question after losing the right to write questions', {
+    op: 'update',
+    path: 'questionBank/q_viewer',
+    data: { text: 'Edited' },
+    allowed: (a) => can(a, 'questions.edit_all') || (can(a, 'questions.create') && a.uid === 'u_viewer'),
+  });
   scenario('questionBank', 'toggle favourite', {
     op: 'update',
     path: Q,
@@ -457,6 +577,30 @@ export function buildCases() {
     data: (a) => ({ institutionId: INST, createdBy: uidOf(a) }),
     allowed: (a) => can(a, 'questions.create'),
   });
+  scenario('questionBank/history', 'create as somebody else', {
+    op: 'create',
+    path: `${Q}/history/h_new`,
+    data: { institutionId: INST, createdBy: 'u_victim' },
+    actors: only('institution_admin'),
+    allowed: () => false,
+  });
+  scenario('questionBank/history', "create inside another institution's question", {
+    op: 'create',
+    path: `${Q}/history/h_plant`,
+    data: (a) => ({ institutionId: OTHER_INST, createdBy: uidOf(a) }),
+    actors: only('adminB', 'institution_admin'),
+    allowed: (a, key) => key === 'adminB',
+    weakness:
+      "R3: the rule never compares the document with the question it sits under, so another institution's administrator can plant documents in this institution's question",
+  });
+  scenario('questionBank/history', 'create under a question that does not exist', {
+    op: 'create',
+    path: 'questionBank/q_missing/history/h_new',
+    data: (a) => ({ institutionId: INST, createdBy: uidOf(a) }),
+    actors: only('institution_admin'),
+    allowed: () => true,
+    weakness: 'R3: nothing ties a history document to an existing question',
+  });
   scenario('questionBank/history', 'update', {
     op: 'update',
     path: `${Q}/history/h1`,
@@ -478,6 +622,13 @@ export function buildCases() {
     path: 'answerKeys/k1',
     data: { answer: 'C' },
     allowed: (a) => can(a, 'answerKeys.edit'),
+  });
+  scenario('answerKeys', 'move to another institution', {
+    op: 'update',
+    path: 'answerKeys/k1',
+    data: { institutionId: OTHER_INST },
+    actors: only('institution_admin'),
+    allowed: () => false,
   });
   scenario('answerKeys', 'delete', { op: 'delete', path: 'answerKeys/k1', allowed: (a) => can(a, 'answerKeys.edit') });
 
@@ -531,8 +682,27 @@ export function buildCases() {
   upd('edit the content of an approved paper', 'p_approved', { title: 'x' }, () => false);
   upd('change the author', 'p_draft', { createdBy: 'u_outsider' }, () => false);
   upd('move to another institution', 'p_draft', { institutionId: OTHER_INST }, () => false);
+  for (const id of ['p_draft', 'p_review', 'p_approved', 'p_published'])
+    upd(`${PAPERS[id].status} -> an invented status`, id, { status: 'archived' }, () => false);
+  upd('published -> draft', 'p_published', { status: 'draft' }, () => false);
+  upd(
+    'approved -> published together with another field',
+    'p_approved',
+    { status: 'published', title: 'Sneaky' },
+    () => false,
+  );
+  upd(
+    'published -> approved together with another field',
+    'p_published',
+    { status: 'approved', title: 'Sneaky' },
+    () => false,
+  );
+  upd('review -> draft together with another field', 'p_review', { status: 'draft', title: 'Sneaky' }, () => false);
+  upd('edit the draft of somebody who is only a viewer now', 'p_draft_viewer', { title: 'Edited' }, (a) =>
+    canEditPaper(a, PAPERS.p_draft_viewer),
+  );
 
-  for (const id of ['p_draft', 'p_draft_editor', 'p_review', 'p_published'])
+  for (const id of ['p_draft', 'p_draft_editor', 'p_draft_head', 'p_draft_viewer', 'p_review', 'p_published'])
     scenario('questionPapers', `delete ${id} (${PAPERS[id].status}, by ${PAPERS[id].createdBy})`, {
       op: 'delete',
       path: `questionPapers/${id}`,
@@ -540,13 +710,13 @@ export function buildCases() {
     });
 
   // items and versions inherit access from the paper they belong to
-  for (const id of ['p_draft', 'p_review', 'p_approved'])
+  for (const id of ['p_draft', 'p_draft_viewer', 'p_review', 'p_approved', 'p_published'])
     scenario('questionPapers/items', `read an item of ${id}`, {
       op: 'get',
       path: `questionPapers/${id}/items/i1`,
       allowed: (a) => paperReadable(a, PAPERS[id]),
     });
-  for (const id of ['p_draft', 'p_review']) {
+  for (const id of ['p_draft', 'p_draft_viewer', 'p_review']) {
     const editable = (a) => PAPERS[id].status === 'draft' && canEditPaper(a, PAPERS[id]);
     scenario('questionPapers/items', `create an item in ${id}`, {
       op: 'create',
@@ -566,6 +736,26 @@ export function buildCases() {
       allowed: (a) => editable(a) || isAdmin(a),
     });
   }
+  scenario('questionPapers/items', 'move an item to another institution', {
+    op: 'update',
+    path: 'questionPapers/p_draft/items/i1',
+    data: { institutionId: OTHER_INST },
+    actors: only('institution_admin', 'teacher'),
+    allowed: () => false,
+  });
+  scenario('questionPapers/items', 'read an item that claims another institution than its paper', {
+    op: 'get',
+    path: 'questionPapers/p_draft/items/i_foreign',
+    actors: only('institution_admin', 'adminB', 'teacher'),
+    allowed: () => false,
+  });
+  scenario('questionPapers/items', 'create an item that claims another institution than its paper', {
+    op: 'create',
+    path: 'questionPapers/p_draft/items/i_plant',
+    data: { institutionId: OTHER_INST, order: 3 },
+    actors: only('adminB', 'institution_admin'),
+    allowed: () => false,
+  });
   scenario('questionPapers/versions', 'read', {
     op: 'get',
     path: 'questionPapers/p_draft/versions/v1',
@@ -576,6 +766,30 @@ export function buildCases() {
     path: 'questionPapers/p_draft/versions/v_new',
     data: (a) => ({ institutionId: INST, createdBy: uidOf(a), label: 'v2' }),
     allowed: (a) => can(a, 'papers.create') || can(a, 'papers.review') || can(a, 'papers.publish'),
+  });
+  scenario('questionPapers/versions', 'create as somebody else', {
+    op: 'create',
+    path: 'questionPapers/p_draft/versions/v_new',
+    data: { institutionId: INST, createdBy: 'u_victim', label: 'v2' },
+    actors: only('institution_admin'),
+    allowed: () => false,
+  });
+  scenario('questionPapers/versions', "create inside another institution's paper", {
+    op: 'create',
+    path: 'questionPapers/p_draft/versions/v_plant',
+    data: (a) => ({ institutionId: OTHER_INST, createdBy: uidOf(a), label: 'planted' }),
+    actors: only('adminB', 'institution_admin'),
+    allowed: (a, key) => key === 'adminB',
+    weakness:
+      "R3: the rule never compares the document with the paper it sits under, so another institution's administrator can plant documents in this institution's paper",
+  });
+  scenario('questionPapers/versions', 'create under a paper that does not exist', {
+    op: 'create',
+    path: 'questionPapers/p_missing/versions/v_new',
+    data: (a) => ({ institutionId: INST, createdBy: uidOf(a), label: 'v1' }),
+    actors: only('institution_admin'),
+    allowed: () => true,
+    weakness: 'R3: nothing ties a version to an existing paper',
   });
   scenario('questionPapers/versions', 'update', {
     op: 'update',
@@ -604,9 +818,24 @@ export function buildCases() {
     data: (a) => ({ institutionId: INST, createdBy: uidOf(a), name: 'New template' }),
     allowed: (a) => can(a, 'templates.manage'),
   });
+  scenario('paperTemplates', 'create as somebody else', {
+    op: 'create',
+    path: 'paperTemplates/t_new',
+    data: { institutionId: INST, createdBy: 'u_victim', name: 'New template' },
+    actors: only('institution_admin'),
+    allowed: () => false,
+  });
+  scenario('paperTemplates', 'move to another institution', {
+    op: 'update',
+    path: 'paperTemplates/t_admin',
+    data: { institutionId: OTHER_INST },
+    actors: only('institution_admin'),
+    allowed: () => false,
+  });
   for (const [id, owner] of [
     ['t_teacher', 'u_teacher'],
     ['t_admin', 'u_institution_admin'],
+    ['t_viewer', 'u_viewer'],
   ]) {
     const mayChange = (a) => isAdmin(a) || (can(a, 'templates.manage') && a.uid === owner);
     scenario('paperTemplates', `update ${id}`, {
@@ -623,6 +852,20 @@ export function buildCases() {
     path: 'questionTypes/qt_new',
     data: (a) => ({ institutionId: INST, createdBy: uidOf(a), name: 'New type' }),
     allowed: (a) => can(a, 'types.manage'),
+  });
+  scenario('questionTypes', 'create as somebody else', {
+    op: 'create',
+    path: 'questionTypes/qt_new',
+    data: { institutionId: INST, createdBy: 'u_victim', name: 'New type' },
+    actors: only('institution_admin'),
+    allowed: () => false,
+  });
+  scenario('questionTypes', 'move to another institution', {
+    op: 'update',
+    path: 'questionTypes/qt1',
+    data: { institutionId: OTHER_INST },
+    actors: only('institution_admin'),
+    allowed: () => false,
   });
   scenario('questionTypes', 'update', {
     op: 'update',
@@ -719,6 +962,13 @@ export function buildCases() {
       data: (a) => ({ institutionId: INST, userId: uidOf(a) }),
       allowed: isMember,
     });
+    scenario(coll, "create in somebody else's name", {
+      op: 'create',
+      path: `${coll}/new1`,
+      data: { institutionId: INST, userId: 'u_victim' },
+      actors: only('institution_admin'),
+      allowed: () => false,
+    });
     scenario(coll, 'update', { op: 'update', path: `${coll}/${id}`, data: { x: 1 }, allowed: () => false });
     scenario(coll, 'delete', { op: 'delete', path: `${coll}/${id}`, allowed: () => false });
   }
@@ -774,5 +1024,11 @@ export function buildCases() {
       allowed: () => false,
     });
 
+  // scenarios that only the prepared tightened rules need; they get the same predicates the base table uses
+  if (extend)
+    extend({ scenario, only, can, isAdmin, isMember, signedIn, isSuper, uidOf, canEditPaper, reviewer, publisher });
+
+  // a non-enumerable list, so the array stays a plain array of cases for every existing consumer
+  Object.defineProperty(cases, 'unmatchedOverrides', { value: overrides.filter((o) => !matched.has(o)) });
   return cases;
 }

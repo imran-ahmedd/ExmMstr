@@ -21,6 +21,8 @@ export const ACTORS = {
   outsider: person('u_outsider', null),
   ...Object.fromEntries(TENANT_ROLES.map((role) => [role, person(`u_${role}`, role)])),
   teacher2: person('u_teacher2', 'teacher'), // a second teacher: owns nothing in the seed
+  // a member whose role is not one of the eight (old data, a hand-made document): holds the rights of membership and no role right
+  unknownRole: person('u_unknownRole', 'banana'),
   adminB: person('u_adminB', null), // administrator of ANOTHER institution
   super: person('u_super', null, { claims: { superAdmin: true } }),
   invitee: person('u_invitee', null, { email: 'invitee@example.test' }), // has a pending invitation to INST
@@ -49,6 +51,8 @@ export const ACADEMIC = [
 
 const T = 'u_teacher';
 const E = 'u_editor';
+const V = 'u_viewer';
+const H = 'u_department_head';
 const ADMIN = 'u_institution_admin';
 const inInst = { institutionId: INST };
 
@@ -58,10 +62,9 @@ export const SEED = {
   [`institutions/${OTHER_INST}`]: { name: 'Beta College', createdBy: 'u_adminB', plan: 'free', aiUsed: 0 },
 
   ...Object.fromEntries(
-    [...TENANT_ROLES.map((role) => [`u_${role}`, role]), ['u_teacher2', 'teacher']].map(([uid, role]) => [
-      `memberships/${uid}_${INST}`,
-      { uid, institutionId: INST, role },
-    ]),
+    [...TENANT_ROLES.map((role) => [`u_${role}`, role]), ['u_teacher2', 'teacher'], ['u_unknownRole', 'banana']].map(
+      ([uid, role]) => [`memberships/${uid}_${INST}`, { uid, institutionId: INST, role }],
+    ),
   ),
   [`memberships/u_adminB_${OTHER_INST}`]: { uid: 'u_adminB', institutionId: OTHER_INST, role: 'institution_admin' },
 
@@ -74,11 +77,27 @@ export const SEED = {
     status: 'pending',
     invitedBy: ADMIN,
   },
+  // the same person's invitation that was answered long ago: it must not be usable a second time
+  'invitations/inv_done': {
+    email: 'invitee@example.test',
+    institutionId: INST,
+    role: 'teacher',
+    status: 'accepted',
+    invitedBy: ADMIN,
+  },
 
   ...Object.fromEntries(ACADEMIC.map((c) => [`${c}/seed`, { ...inInst, name: 'Seed' }])),
 
   'questionBank/q_teacher': { ...inInst, createdBy: T, status: 'active', text: 'A question', favoritedBy: [] },
   'questionBank/q_teacher/history/h1': { ...inInst, createdBy: T },
+  // written by somebody who has been demoted to a viewer since: authorship alone must not keep any right
+  'questionBank/q_viewer': {
+    ...inInst,
+    createdBy: V,
+    status: 'active',
+    text: 'Written by a viewer-to-be',
+    favoritedBy: [],
+  },
   'answerKeys/k1': { ...inInst, questionId: 'q_teacher', answer: 'A' },
 
   'questionPapers/p_draft': { ...inInst, createdBy: T, status: 'draft', title: 'Draft by the teacher' },
@@ -86,13 +105,20 @@ export const SEED = {
   'questionPapers/p_approved': { ...inInst, createdBy: E, status: 'approved', title: 'Approved (editor)' },
   'questionPapers/p_published': { ...inInst, createdBy: E, status: 'published', title: 'Published (editor)' },
   'questionPapers/p_draft_editor': { ...inInst, createdBy: E, status: 'draft', title: 'Draft by the editor' },
+  'questionPapers/p_draft_viewer': { ...inInst, createdBy: V, status: 'draft', title: 'Draft by a viewer-to-be' },
+  'questionPapers/p_draft_head': { ...inInst, createdBy: H, status: 'draft', title: 'Draft by the department head' },
   'questionPapers/p_draft/items/i1': { ...inInst, order: 1 },
   'questionPapers/p_review/items/i1': { ...inInst, order: 1 },
   'questionPapers/p_approved/items/i1': { ...inInst, order: 1 },
+  'questionPapers/p_published/items/i1': { ...inInst, order: 1 },
+  'questionPapers/p_draft_viewer/items/i1': { ...inInst, order: 1 },
+  // an item document that claims another institution than the paper it sits in (it cannot be created through the rules)
+  'questionPapers/p_draft/items/i_foreign': { institutionId: OTHER_INST, order: 9 },
   'questionPapers/p_draft/versions/v1': { ...inInst, createdBy: T, label: 'v1' },
 
   'paperTemplates/t_teacher': { ...inInst, createdBy: T, name: 'Teacher template' },
   'paperTemplates/t_admin': { ...inInst, createdBy: ADMIN, name: 'Admin template' },
+  'paperTemplates/t_viewer': { ...inInst, createdBy: V, name: 'Template by a viewer-to-be' },
   'questionTypes/qt1': { ...inInst, createdBy: ADMIN, name: 'MCQ' },
 
   'notifications/n_teacher': { ...inInst, userId: T, createdBy: ADMIN, read: false, title: 'Hello' },

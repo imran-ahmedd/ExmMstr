@@ -36,8 +36,12 @@ jobs:
         run: npm run lint
       - name: Prettier (new-architecture code only; see .prettierignore)
         run: npm run format:check
-      - name: Unit and policy tests (no Firebase Storage, no secrets in git, layering)
+      - name: Unit and policy tests (no Firebase Storage, no secrets in git, layering, rules checked by an offline interpreter)
         run: npm test
+      # Weakens every condition of firestore.rules and firestore.rules.r3 one at a time and checks that the rules case table notices
+      # (docs/phase-2/02-RULES-CHARACTERIZATION.md). About 40 seconds; tests/rules/lib/equivalent-mutants.mjs explains the few that cannot differ.
+      - name: Rules table sharpness (mutation analysis)
+        run: npm run rules:mutation
       - name: Bundle check (syntax and import graph of the app)
         run: npm run check
       - name: Production build, legacy Vite app (also what the GitHub Pages workflow publishes)
@@ -77,6 +81,33 @@ jobs:
           key: firestore-emulator-${{ runner.os }}-firebase-tools-15.37.0
       - name: Characterize firestore.rules on the emulator
         run: npx --yes firebase-tools@15.37.0 emulators:exec --only firestore --project demo-exam-master "npm run test:rules"
+
+  # The PREPARED tightened rules (firestore.rules.r3, migration step R3) on the same emulator. ADVISORY (continue-on-error): R3 is not deployed,
+  # and this suite has not been run on an emulator before its first run here, so a red result is information, not a blocker. It must be green,
+  # and read case by case once, before anybody deploys firestore.rules.r3 (docs/phase-2/04-RULES-R3.md).
+  rules-r3:
+    name: Firestore rules R3 candidate (emulator, advisory)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Use the preinstalled JDK 21
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - name: Cache the Firestore emulator download
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firestore-emulator-${{ runner.os }}-firebase-tools-15.37.0
+      - name: Run the R3 table on the emulator
+        run: npx --yes firebase-tools@15.37.0 emulators:exec --only firestore --project demo-exam-master "npm run test:rules:r3"
 
   # The session endpoints against the REAL Firebase Admin SDK and the Firebase Auth emulator (tests/auth-emulator). The Auth emulator ships
   # inside firebase-tools: no JDK and no download. Same pinned npx version as the rules job. A missing emulator fails the suite, never skips it.

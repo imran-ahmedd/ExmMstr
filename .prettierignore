@@ -11,6 +11,7 @@ docs/
 *.md
 index.html
 firestore.rules
+firestore.rules.r3
 firestore.indexes.json
 package-lock.json
 
