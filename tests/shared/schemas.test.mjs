@@ -57,6 +57,33 @@ test('primitives: ids, e-mail, text and URLs', () => {
     bad(httpsUrlSchema, v);
 });
 
+test('web addresses: what the platform URL parser accepts and starts with https:// is accepted, even with a non-ASCII host', () => {
+  // zod 3 accepted these; the .url() of zod 4 refuses the Unicode host, which would reject real Bangladeshi domains
+  for (const v of [
+    'https://ইমরান.বাংলা',
+    'https://ü.co',
+    'https://xn--e1afmkfd.xn--p1ai/x?y=1#z',
+    'https://localhost:3000/a',
+  ])
+    ok(httpsUrlSchema, v);
+  for (const v of ['https://a b.co', 'https://', 'HTTPS://A.CO', 'ftp://a.co', ' http://a.co']) bad(httpsUrlSchema, v);
+  const base = { name: 'Dhaka School', type: INSTITUTION_TYPE_IDS[0] };
+  assert.equal(
+    ok(institutionCreateInput, { ...base, website: ' https://ইমরান.বাংলা ' }).website,
+    'https://ইমরান.বাংলা',
+  );
+  bad(institutionCreateInput, { ...base, website: 'http://example.com' }, 'http is not https');
+});
+
+test('lengths count characters (Unicode code points), not UTF-16 units: this is how zod 4 counts, and it is the human meaning of "at most 120 characters"', () => {
+  const name = (s) => ({ name: s, type: INSTITUTION_TYPE_IDS[0] });
+  ok(institutionCreateInput, name('😀'.repeat(120)));
+  bad(institutionCreateInput, name('😀'.repeat(121)), '121 characters');
+  bad(institutionCreateInput, name('😀'), 'one character is shorter than the 2 required');
+  ok(institutionCreateInput, name('😀😀'));
+  // a limit on the BODY (bytes) is what bounds memory, whatever the characters are: see tests/server/http-kit.test.mjs
+});
+
 test('session input must look like a JWT and nothing else', () => {
   const jwt = `${'a'.repeat(30)}.${'b'.repeat(60)}.${'c'.repeat(40)}`;
   ok(sessionCreateInput, { idToken: jwt });

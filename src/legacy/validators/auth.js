@@ -1,4 +1,14 @@
-import { z } from 'zod';
+import { z } from './zod.js';
+
+// the same test zod 3's .url() applied (zod 4's refuses a non-ASCII host such as https://ইমরান.বাংলা)
+const parsesAsUrl = (value) => {
+  try {
+    new URL(value);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const email = z.string().trim().email('Enter a valid email address');
 
@@ -17,6 +27,6 @@ export const institutionSchema = z.object({
   address: z.string().trim().optional(),
   phone: z.string().trim().optional(),
   email: z.string().trim().email('Enter a valid email address').optional().or(z.literal('')),
-  website: z.string().trim().url('Enter a full address starting with https://').optional().or(z.literal('')),
+  website: z.string().trim().refine(parsesAsUrl, 'Enter a full address starting with https://').optional().or(z.literal('')),
   info: z.string().optional(),
 });

@@ -118,7 +118,7 @@ What the four writes have in common:
 - an **audit entry** is written in the same transaction (`institution.create`, `question.create`, `paper.create`, `member.join`);
 - the **documents have the shape the old client wrote**, field for field, so the rest of the app cannot tell the difference.
 
-Input limits worth knowing: an institution name is 2-120 characters; a question body (`data`, JSON text) is at most 30,000 characters and
+Input limits worth knowing (lengths count characters, that is Unicode code points, as zod 4 does: one emoji is one character; `tests/shared/schemas.test.mjs` pins it): an institution name is 2-120 characters; a question body (`data`, JSON text) is at most 30,000 characters and
 its answer key at most 20,000; at most 20 tags; a paper has at most 40 sections, `info` at most 20,000 and `design` at most 30,000
 characters, depth 8 and 4,000 nodes, and no key of the reserved form `__x__`. `POST /api/papers` writes the paper **shell** only (title,
 heading, layout, sections; no questions): the paper's items and answer keys are still written by the browser, as the paper editor needs them.
@@ -239,6 +239,11 @@ This has not been tried on any real host: when a host is chosen, check that two 
   fix or allow what is legitimate; then set `CSP_MODE=enforce`. **Verified** (`tests/e2e/security.e2e.mjs`): a headless browser loads the public screens under the policy with no violations, the nonce in the header is the nonce on that page's scripts, and a
   deliberately violating inline handler is reported to `/api/csp-report` end to end. **Not yet done:** the signed-in screens and the features that reach other hosts (Google sign-in popup, PDF import,
   print, Word export, AI, image upload) have not been exercised against real Firebase, so "CSP report-only clean" of the exit gate is still open.
+- **zod in the browser.** zod 4 probes `new Function` when it creates its first object schema (to compile faster parsers), and the policy refuses that (no `unsafe-eval`, and none should be added). zod catches the refusal and carries on, but the browser
+  still reports it: the first full browser run after the upgrade showed five `/api/csp-report` requests per page load, and the "no violations on the public screens" check failed. The browser build therefore sets zod's `jitless` option in
+  `src/legacy/validators/zod.js` before any schema exists, and every browser module takes `z` from there (`eslint.config.js` refuses `import … from 'zod'` anywhere in browser code except that file).
+  `tests/legacy-zod-no-eval.test.mjs` fails if any browser validator evaluates code (with a control that proves the spy sees zod's probe). **Server and shared code keep zod's fast path:** Node has no such policy.
+  **When the new-architecture client code starts importing `src/shared/schemas` (which import zod directly), make it import the jitless setup first;** the lint rule sees only direct imports of `zod`, and signed-in screens are not covered by the browser check.
 
 ## 11. The browser switch (migration steps R1 and R2)
 
@@ -272,6 +277,7 @@ Before R2 (turning the switch on for real users) all of these must be true:
 | Unit tests with a transactional fake Firestore | `tests/server/*.test.mjs` | the pipeline, sessions, quota logic (including races, recounts and "busy"), audit, rate limiting, CSP reports, all four writes, the layout gate |
 | Shared code | `tests/shared/*.test.mjs` | plans, permission matrix, schemas, activity actions |
 | The browser bridge | `tests/server-writes-client.test.mjs` | the switch, session set-up, the retry on 401 |
+| The browser forms | `tests/legacy-validators.test.mjs`, `tests/legacy-zod-no-eval.test.mjs`, and "forms validate in the browser" in `tests/e2e/parity.e2e.mjs` | the messages of the sign-in, register, reset-password and create-institution forms through react-hook-form, the resolver and zod 4, in Node and in a real browser on both builds; that no browser validator evaluates code (the CSP) |
 | HTTP on the production build | `tests/e2e/api.e2e.mjs`, `security.e2e.mjs` | `next start` with **no** credentials: every endpoint fails closed (`503 server_not_configured`); a cross-site or header-less write is `403` before anything else; no cookie is `401`; other methods `405`; body cap `413`, junk `422`/`415`; the 61st sign-in attempt from one address in a minute is `429` and a forged `X-Forwarded-For` prefix does not escape the limit; the JSON 404; emulator settings in production are refused; static headers on every response; the CSP nonce; `/api/csp-report`; a headless browser on the public screens |
 | Real Admin SDK | `tests/auth-emulator/session.emulator.mjs` (CI job "Session API (Auth emulator)") | token verification, cookies, revocation, disabled and deleted users and the **error codes the server branches on** |
 | Rules | `docs/phase-2/02-RULES-CHARACTERIZATION.md`, `04-RULES-R3.md` | separate documents |
@@ -301,8 +307,19 @@ Before R2 (turning the switch on for real users) all of these must be true:
 `npm run audit:gate` (a CI job) runs `npm audit --omit=dev` and fails on any **high** advisory that is not listed in `security/audit-baseline.json` with a reason, a plan and a review date; **critical advisories can never be accepted**;
 an accepted advisory whose review date has passed fails the build again, so an exception cannot be forgotten. Today the accepted ones are in `@grpc/grpc-js` and `undici`, which only the Node build of the Firebase **web** SDK pulls in (the
 browser bundle does not contain them and the server code uses `firebase-admin`), and in `xlsx` (a prototype-pollution and a ReDoS advisory on a crafted spreadsheet, reachable only through the import screen in the person's own
-browser; no fixed build exists on npm; to be replaced in Phase 5.1); review date 2027-01-31. A fifth, in **`zod`** (memory use on very large constrained arrays), has the earliest review date, **2026-12-31**: after it the gate fails
-until `zod` is upgraded to 4.6.6 or later or the exception is reviewed again.
+browser; no fixed build exists on npm; to be replaced in Phase 5.1); review date 2027-01-31, the earliest. (`zod` was an accepted exception too, for memory use on very large constrained arrays; it is gone: the project is on zod 4.6.7, which fixes it, and the exception was removed from the baseline.)
+
+**The zod 3 → 4 upgrade** (`zod` 4.6.7, `@hookform/resolvers` 7.0.9, `react-hook-form` 7.92.0) touched the schemas of the servers' request bodies and the browser's four forms, so it was checked three ways:
+
+- *Behaviour of the schemas:* a differential run of zod 3.25 and zod 4.6.7 over 34,965 inputs (valid, invalid, boundary lengths, Unicode, deep nesting) through every server schema and the four form schemas compared **whether an input is accepted and what is stored**. The only differences (105 inputs) all involve emoji:
+  zod 4 counts string length in Unicode code points, zod 3 counted UTF-16 units, so one emoji is one character now (a one-emoji name is refused where it used to pass the 2-character minimum, and a 120-character limit admits 120 emoji where it admitted 60); this is pinned in `tests/shared/schemas.test.mjs`.
+  One more difference was found and **removed**: zod 4's own `.url()` refuses a non-ASCII host such as `https://ইমরান.বাংলা` (a real case for Bangladeshi domains), so both web-address checks use the platform's URL parser as zod 3 did (`parsesAsUrl` in `src/shared/schemas/primitives.js` and `src/legacy/validators/auth.js`; pinned too).
+  The harness did **not** compare the wording of messages, and it is not kept in the repository (it needs zod 3 installed beside zod 4). Where both versions refuse an input they sometimes list different fields in the `details` of the 422 answer: one entry for an oversized array instead of one per element, and `fileName` as well when an upload request's content type is refused.
+- *The forms:* `@hookform/resolvers` 3 cannot read zod 4's errors; with it every invalid submission of the sign-in, register, reset-password and create-institution forms would **throw** instead of showing the message next to the field, and no earlier test noticed. The failing test was written first
+  (`tests/legacy-validators.test.mjs`), the resolver upgraded, and the same behaviour is now checked in a real browser on both builds (`forms validate in the browser` in `tests/e2e/parity.e2e.mjs`).
+- *The policy:* see the zod bullet in section 10.
+
+Costs to know: the legacy bundle grew by about 12 kB gzip with zod 4 (the main application chunk is now 471.7 kB, 154.7 kB gzip); `ajv` 8 appears in `node_modules` only as an *optional peer* of `@hookform/resolvers` (the project imports only its zod entry; nothing from it is in either bundle).
 
 ## 16. Running it on your own computer
 

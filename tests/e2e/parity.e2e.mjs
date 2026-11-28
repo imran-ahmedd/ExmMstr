@@ -345,3 +345,45 @@ test('the document head carries the same metadata (PWA, icons, theme colour, fon
   assert.ok(observed.links.includes('manifest /manifest.webmanifest'));
   assert.ok(observed.links.includes('apple-touch-icon /icons/apple-touch-icon.png'));
 });
+
+// The forms validate with zod through @hookform/resolvers. A resolver that cannot read the installed zod's errors makes every invalid
+// submission throw instead of showing a message (that is what @hookform/resolvers 3 does with zod 4), and nothing else would notice:
+// the schemas are fine and the forms render. tests/legacy-validators.test.mjs pins the same pair without a browser.
+test('forms validate in the browser: invalid input shows its message next to the field, in both builds, with no script errors', async () => {
+  const observed = await onBoth(async (target) => {
+    const { context, page, problems } = await openObserved(browser, target.baseURL);
+    const data = {};
+    const errorsShown = async () =>
+      (await page.$$eval('#root form p.err', (ps) => ps.map((p) => p.innerText.replace(/\s+/g, ' ').trim()))).sort();
+    // a fresh page for every case, so a message left over from the previous case can never satisfy the wait
+    const attempt = async (route, values) => {
+      await page.goto(route, { waitUntil: 'load' });
+      await settle(page);
+      for (const [name, value] of Object.entries(values))
+        await page.locator(`#root form input[name="${name}"]`).fill(value);
+      await page.locator('#root form button[type="submit"]').first().click();
+      await page.waitForSelector('#root form p.err', { timeout: 5000 });
+      await page.waitForTimeout(250); // the messages of one submission are rendered together; this only lets the commit finish
+      return errorsShown();
+    };
+    data.loginEmpty = await attempt('/login', {});
+    data.loginBadEmail = await attempt('/login', { email: 'not-an-email', password: 'x' });
+    data.registerManyProblems = await attempt('/register', { name: 'A', email: 'x', password: '123', confirm: '456' });
+    data.registerMismatch = await attempt('/register', {
+      name: 'Imran',
+      email: 'imran@example.com',
+      password: '123456',
+      confirm: '1234567',
+    });
+    data.resetBadEmail = await attempt('/forgot-password', { email: 'nope' });
+    await context.close();
+    return { problems, data };
+  });
+
+  assert.deepEqual(observed.loginEmpty, ['Enter a valid email address', 'Enter your password']);
+  assert.deepEqual(observed.loginBadEmail, ['Enter a valid email address']);
+  for (const message of ['Enter your name', 'Enter a valid email address', 'Password must be at least 6 characters'])
+    assert.ok(observed.registerManyProblems.includes(message), `register must say: ${message}`);
+  assert.deepEqual(observed.registerMismatch, ['Passwords do not match']);
+  assert.deepEqual(observed.resetBadEmail, ['Enter a valid email address']);
+});

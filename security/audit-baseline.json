@@ -81,14 +81,6 @@
       "reason": "ReDoS when parsing a crafted spreadsheet. Same exposure as GHSA-4r6h-8v6p-xvw6: a user can only hang their own tab.",
       "plan": "Finding S-06, Phase 5.1.",
       "reviewBy": "2027-01-31"
-    },
-    {
-      "id": "GHSA-mrhx-c7xc-m3w5",
-      "package": "zod",
-      "severity": "high",
-      "reason": "Zod can use a lot of memory while validating very large constrained arrays. Zod is also in the browser bundle (legacy form validators), where only the user's own input is validated. Server routes that use src/shared/schemas will cap the request body size before parsing, which bounds the exposure.",
-      "plan": "Move src/shared/schemas to zod 4 (>= 4.6.7) together with the first server APIs (work package 2.6); tests in tests/shared/schemas.test.mjs are the safety net.",
-      "reviewBy": "2026-12-31"
     }
   ]
 }

@@ -83,6 +83,25 @@ test('allowed imports are not flagged (the rules are not over-broad)', async () 
   );
 });
 
+test('browser code takes zod only from the jitless wrapper (the CSP forbids the eval probe zod 4 makes)', async () => {
+  for (const area of ['src/legacy/pages/X.jsx', 'src/legacy/validators/other.js', 'src/app/LegacyHost.jsx']) {
+    const msgs = await lint(area, "import { z } from 'zod';");
+    assert.equal(msgs.length, 1, `${area} imported zod directly`);
+    assert.match(msgs[0].message, /validators\/zod\.js/);
+  }
+  // the wrapper itself is the one place that may, and importing the wrapper is how everything else gets zod
+  assert.deepEqual(await lint('src/legacy/validators/zod.js', "import { z } from 'zod';"), []);
+  assert.deepEqual(await lint('src/legacy/validators/auth.js', "import { z } from './zod.js';"), []);
+  // server and shared code keep zod's fast path
+  assert.deepEqual(await lint('src/server/x.js', "import { z } from 'zod';"), []);
+  assert.deepEqual(await lint('src/shared/x.js', "import { z } from 'zod';"), []);
+  // and the wrapper does not open the door to the storage ban
+  assert.equal(
+    (await lint('src/legacy/validators/zod.js', "import { getStorage } from 'firebase/storage';")).length,
+    1,
+  );
+});
+
 const lintSyntax = async (filePath, code) => {
   const [res] = await eslint.lintText(code, { filePath });
   return res.messages.filter((m) => m.ruleId === 'no-restricted-syntax' || m.fatal);

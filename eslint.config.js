@@ -27,6 +27,14 @@ const STORAGE_PATTERNS = [
   { group: ['@firebase/storage', '@firebase/storage-*'], message: 'Firebase Storage is not allowed.' },
 ];
 
+// zod 4 probes `new Function` when it creates its first object schema; our Content-Security-Policy refuses that and the browser reports it
+// as a violation. The wrapper sets zod's `jitless` option before any schema exists (docs/phase-2/03-SERVER-FOUNDATION.md section 10).
+const BROWSER_ZOD = {
+  name: 'zod',
+  message:
+    "Browser code takes zod from src/legacy/validators/zod.js (import { z } from '.../validators/zod.js'): it switches off zod's eval probe, which the CSP reports.",
+};
+
 const SERVER_ONLY_FROM_BROWSER = [
   { group: ['**/server/**'], message: 'Server-only code must never be imported by client code.' },
   { group: ['node:*'], message: 'Node built-ins are not available in the browser.' },
@@ -134,6 +142,17 @@ export default [
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
       'no-restricted-syntax': ['error', ...BROWSER_ENV_RULES],
+      'no-restricted-imports': [
+        'error',
+        { paths: [...STORAGE_BAN, BROWSER_ZOD], patterns: [...STORAGE_PATTERNS, ...SERVER_ONLY_FROM_BROWSER] },
+      ],
+    },
+  },
+
+  // ---- The one browser module that may import zod itself: it switches off the eval probe before any schema exists
+  {
+    files: ['src/legacy/validators/zod.js'],
+    rules: {
       'no-restricted-imports': [
         'error',
         { paths: STORAGE_BAN, patterns: [...STORAGE_PATTERNS, ...SERVER_ONLY_FROM_BROWSER] },

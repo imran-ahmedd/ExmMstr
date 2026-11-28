@@ -27,12 +27,22 @@ export const longTextSchema = (max) =>
     .max(max)
     .refine((s) => !CONTROL.test(s), 'Contains invalid characters');
 
+// zod 3 accepted whatever the platform's own URL parser accepts, a non-ASCII host such as https://ইমরান.বাংলা included; the .url() of zod 4
+// refuses those. The parser that browsers use decides, and the address must start with https://.
+const parsesAsUrl = (value) => {
+  try {
+    new URL(value);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 export const httpsUrlSchema = z
   .string()
   .trim()
   .max(2048)
-  .url()
-  .refine((u) => u.startsWith('https://'), 'Use a full address starting with https://');
+  .refine((u) => u.startsWith('https://') && parsesAsUrl(u), 'Use a full address starting with https://');
 
 export const langSchema = z.enum(['en', 'bn']);
 
