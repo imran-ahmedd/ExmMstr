@@ -4,7 +4,7 @@ import { col, ref, ts, snapList, commit, keyDoc, millis } from './db.js';
 import { newId } from '../utils/id.js';
 import { stripUndefined, clone } from '../utils/object.js';
 import { paperSummary } from '../utils/marks.js';
-import { PAPER_FULL_ACCESS as FULL_ACCESS, PUBLISHED_STATUSES as PUBLISHED } from '../constants/roles.js';
+import { mergePaperLists, paperLimit, paperListFilters } from './paperList.js';
 import { serverWritesOn, serverWrite } from './serverApi.js';
 
 const itemRef = (paperId, id) => doc(db, 'questionPapers', paperId, 'items', id);
@@ -36,17 +36,18 @@ export async function createPaper({ institutionId, uid, title, info, design, sec
 }
 
 
-// Mirrors the paper read rule in firestore.rules
-export async function listPapers(institutionId, { uid, role }) {
+// The papers this person may read, newest first, up to 300 (or `max`: every query then reads at most that many documents, and a page that
+// shows six papers should say so, because each document read counts against the project's daily quota). Which queries each role sends mirrors
+// the paper read rule in firestore.rules: see paperList.js.
+export async function listPapers(institutionId, { uid, role }, { max } = {}) {
   const inst = where('institutionId', '==', institutionId);
   const order = orderBy('updatedAt', 'desc');
-  const run = async (...c) => snapList(await getDocs(query(col('questionPapers'), inst, ...c, order, limit(300))));
-  let list;
-  if (FULL_ACCESS.includes(role)) list = await run();
-  else if (role === 'teacher') list = [...(await run(where('createdBy', '==', uid))), ...(await run(where('status', 'in', PUBLISHED)))];
-  else list = await run(where('status', 'in', PUBLISHED));
-  const seen = new Set();
-  return list.filter((p) => (seen.has(p.id) ? false : seen.add(p.id))).sort((a, b) => millis(b.updatedAt) - millis(a.updatedAt));
+  const cap = limit(paperLimit(max));
+  const lists = [];
+  for (const filters of paperListFilters({ role, uid })) {
+    lists.push(snapList(await getDocs(query(col('questionPapers'), inst, ...filters.map((f) => where(...f)), order, cap))));
+  }
+  return mergePaperLists(lists, millis);
 }
 
 export async function loadPaper(paperId, institutionId, canKeys) {

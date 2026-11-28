@@ -59,7 +59,7 @@ export default function Dashboard() {
       if (!alive) return;
       const v = r.map((x) => (x.status === 'fulfilled' ? x.value : null));
       setStats({ questions: v[0], mcq: v[1], cq: v[2], papers: v[3], drafts: v[4], templates: v[5], teachers: v[6], exports: v[7] });
-      listPapers(institutionId, { uid: user.uid, role }).then((l) => alive && setPapers(l.slice(0, 6))).catch(() => {});
+      listPapers(institutionId, { uid: user.uid, role }, { max: 6 }).then((l) => alive && setPapers(l.slice(0, 6))).catch(() => {});
       if (can('analytics.view')) {
         listActivity(institutionId, 8).then((l) => alive && setActivity(l)).catch(() => {});
         listMembers(institutionId).then((m) => alive && setNames(Object.fromEntries(m.map((x) => [x.uid, x.displayName || x.email])))).catch(() => {});
