@@ -72,7 +72,7 @@ Writes (autosave, logs, notifications) are about 70 per teacher per day, so read
 Consequences for the plan:
 
 1. **Read-efficiency becomes a first-class requirement** (pagination, stats documents, `count()` aggregation, caching) and moves earlier than Phase 5 where possible.
-2. **Quota exhaustion is a normal state.** The app now turns Firestore's "Quota exceeded" into a clear English/Bengali message (done: `src/utils/firebaseErrors.js` + Toast).
+2. **Quota exhaustion is a normal state.** The app now turns Firestore's "Quota exceeded" into a clear English/Bengali message (done: `src/legacy/utils/firebaseErrors.js` + Toast).
 3. **Background jobs spend the same budget.** A full backup of 10,000 documents costs 10,000 reads (20% of a day). Use a weekly full backup and daily incremental backups (documents changed since the last run).
 4. **Messaging is expensive on the free tier** (every delivered message is a read per open listener plus several writes). Phase 6 will ship text messaging without presence/typing, with small page sizes, and will be measured before anything is added.
 5. Free tier is right for **development, demos and one-school pilots**. A public SaaS will outgrow it; enabling Blaze later keeps the same free allowances and removes the hard stop. Nothing here needs rewriting for that.

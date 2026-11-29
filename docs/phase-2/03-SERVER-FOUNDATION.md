@@ -340,8 +340,10 @@ export NEXT_PUBLIC_USE_EMULATORS=true NEXT_PUBLIC_USE_SERVER_WRITES=true
 npm run dev:next                        # http://localhost:3000, API under /api
 ```
 
-What does run anywhere, without any emulator: `npm test`, `npm run lint`, `npm run build:next && npm run test:e2e`, and, with the Firebase CLI,
-`npm run test:auth-emulator:run`.
+What does run anywhere, without any emulator: `npm test`, `npm run lint`, `npm run build:next && npm run test:e2e`, and the Auth-emulator suite
+(`npm run test:auth-emulator:run` needs the `firebase` command on the PATH; without it, this form passed with 11 tests on 2026-11-29:
+`npx --yes firebase-tools@15.37.0 emulators:exec --only auth --project demo-exam-master "npm run test:auth-emulator"`).
+Only the Firestore emulator needs a download this workspace cannot make.
 
 ## 17. Uploads (work package 2.7: the skeleton)
 

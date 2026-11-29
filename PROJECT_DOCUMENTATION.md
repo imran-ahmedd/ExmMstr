@@ -59,7 +59,7 @@ Legend: **Done** = implemented, **Basic** = works but simple, **Missing** = not 
 ## 3. Architecture
 
 - **Single page app** (`react-router`), every route lazy loaded. State: Zustand (auth, UI, paper builder, bank cache). All Firebase access sits in `src/services`.
-- **Paper model** (`src/preview/paperModel.js`): paper + questions become a renderer-independent structure (numbering, marks, "blocks"). The React preview, the print route and the DOCX writer all consume it, so they agree.
+- **Paper model** (`src/legacy/preview/paperModel.js`): paper + questions become a renderer-independent structure (numbering, marks, "blocks"). The React preview, the print route and the DOCX writer all consume it, so they agree.
 - **Paged renderer** (`PaperDocument.jsx`): measures each block off-screen, fills fixed-size pages, adds footer and page numbers. Printing uses the same component with `@page` set to the paper size, so print equals preview.
 - **Question types** (`src/question-types`): one registry, one editor per family, and a pure function turning a question into printable blocks (and answer-key blocks).
 - **Builder store**: tracks which questions changed; autosave writes only those (about 4 seconds after the last edit) and leaves the paper's `status` alone.
@@ -93,7 +93,7 @@ Every document that belongs to an institution carries `institutionId`, `createdB
 ## 6. Security model
 
 - Access is decided by the membership document, in `firestore.rules` and again in Cloud Functions. The UI hides controls, but never is the only check.
-- Roles and permissions live in `src/constants/roles.js` and are mirrored in the rules:
+- Roles and permissions live in `src/legacy/constants/roles.js` and are mirrored in the rules:
 
 | Role | Can |
 | --- | --- |
