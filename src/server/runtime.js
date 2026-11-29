@@ -5,6 +5,7 @@ import { assertServerEnv, readServerEnv } from './env.js';
 import { LIMIT_PRESETS, MemoryStore, createRateLimiter } from './ratelimit/limiter.js';
 import { createAuditWriter } from './audit/writer.js';
 import { FieldValue, getAdminAuth, getAdminDb } from './firebase/admin.js';
+import { createUploadProvider } from './storage/index.js';
 
 // One JSON object per line: easy to search in any host's log viewer. Secrets and tokens are never passed in.
 export function consoleLog(event, fields = {}) {
@@ -15,6 +16,7 @@ export function consoleLog(event, fields = {}) {
 
 export function createRuntime(overrides = {}) {
   let envCache;
+  let uploadProviderCache; // undefined = not built yet; null = no provider is set up
   const store = new MemoryStore();
   const limiters = new Map();
   const memo = (key, make) => overrides[key] ?? make;
@@ -26,6 +28,12 @@ export function createRuntime(overrides = {}) {
     auth: memo('auth', () => getAdminAuth(assertServerEnv(runtime.env()))),
     db: memo('db', () => getAdminDb(assertServerEnv(runtime.env()))),
     serverTimestamp: memo('serverTimestamp', () => FieldValue.serverTimestamp()),
+    // The file-storage provider chosen by the settings, or null when none is set up (src/server/storage).
+    uploadProvider: memo('uploadProvider', () =>
+      uploadProviderCache === undefined
+        ? (uploadProviderCache = createUploadProvider(runtime.env()))
+        : uploadProviderCache,
+    ),
     // preset: a name from LIMIT_PRESETS or { limit, windowMs }. The counters live in this process (see docs: serverless caveat).
     limiter:
       overrides.limiter ??

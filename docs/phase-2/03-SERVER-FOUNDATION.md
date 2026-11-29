@@ -19,6 +19,7 @@ This document describes the code as it is. When code and document disagree, the 
 | `src/server/ratelimit/limiter.js` | fixed-window rate limiter and its presets |
 | `src/server/security/` | CSRF check, security headers and Content-Security-Policy, TOTP and a secret vault (built, **not wired**, section 12) |
 | `src/server/backup/` | backup and restore engine (built, **not wired**, section 12) |
+| `src/server/storage/` | file-storage providers: the contract, Cloudinary signing, object keys (section 17). Never Firebase's file storage |
 | `src/server/firebase/admin.js` | the only place the Admin SDK is started (`app`, `auth`, `firestore` only) |
 | `src/server/env.js` | the only place the server reads `process.env` |
 | `src/server/runtime.js` | the process-wide runtime that routes receive: limiter, audit writer, database, auth, clock |
@@ -32,7 +33,7 @@ imports neither. Nothing under `src/server` can end up in a browser bundle.
 ## 2. Settings
 
 The server reads settings in one function, `readServerEnv()`. It returns one object; the secrets in it (the Admin private key, the audit
-pepper) are wrapped so that logging the object, `JSON.stringify` or `util.inspect` print `[secret]`.
+pepper, the Cloudinary secret) are wrapped so that logging the object, `JSON.stringify` or `util.inspect` print `[secret]`.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
@@ -50,6 +51,8 @@ pepper) are wrapped so that logging the object, `JSON.stringify` or `util.inspec
 | `CSP_MODE` | `report-only` | `report-only`, `enforce` or `off` (section 10) |
 | `CSP_ALLOW_BROWSER_AI` | `true` | `false` removes the Gemini host from `connect-src` once the browser-held AI keys are gone (decision D5) |
 | `MAX_INSTITUTIONS_PER_USER` | `3` (1..100) | per-account cap on institutions the person created (finding S-03). Existing institutions are never touched |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | none | file uploads (section 17). **All three or none**: with none, `POST /api/uploads` answers `503 uploads_not_configured`. If one is set but not valid, uploads turn off the same way, the log names the variable (never its value), and **the rest of the server is not affected**. Server-only: not the `NEXT_PUBLIC_CLOUDINARY_*` pair of the old unsigned flow |
+| `CLOUDINARY_FOLDER` | `exam-master` | one folder name (lowercase letters, digits, `-`, `_`; at most 40) under which this site's files are kept |
 | `NEXT_PUBLIC_BUILD_ID` | `dev` | build label; reported by `/api/health` and used to version the service worker cache |
 | `NEXT_PUBLIC_BASE_PATH` | empty | URL prefix when the app is served below a path (the CSP report address and the browser's API calls use it) |
 | `NEXT_PUBLIC_USE_SERVER_WRITES` | `false` | the browser switch (section 11). Public, not a secret |
@@ -106,6 +109,7 @@ lines), never sent.
 | `POST /api/questions` | required | 120/min | 60/min | 512 KiB | creates up to **50** questions (and their answer keys) |
 | `POST /api/papers` | required | 120/min | 30/min | 128 KiB | creates a paper (title, heading info, design, sections); applies the layout gate |
 | `POST /api/invitations/accept` | required | 120/min | 20/min | 16 KiB | the invited person joins; the plan's member limit is enforced |
+| `POST /api/uploads` | required | 120/min | 30/min | 16 KiB | "may I upload this file?": checks the role for the purpose and the file rules, then returns a signed upload **ticket** for the storage provider. **Writes nothing** (section 17) |
 | anything else under `/api` | none | | | | JSON `404 route_not_found` (every method), never an HTML page |
 
 A known path with a method it does not define is `405` (Next.js).
@@ -278,6 +282,7 @@ Before R2 (turning the switch on for real users) all of these must be true:
 | Shared code | `tests/shared/*.test.mjs` | plans, permission matrix, schemas, activity actions |
 | The browser bridge | `tests/server-writes-client.test.mjs` | the switch, session set-up, the retry on 401 |
 | The browser forms | `tests/legacy-validators.test.mjs`, `tests/legacy-zod-no-eval.test.mjs`, and "forms validate in the browser" in `tests/e2e/parity.e2e.mjs` | the messages of the sign-in, register, reset-password and create-institution forms through react-hook-form, the resolver and zod 4, in Node and in a real browser on both builds; that no browser validator evaluates code (the CSP) |
+| Uploads | `tests/server/storage.test.mjs`, `tests/server/uploads-api.test.mjs`, "POST /api/uploads" in `tests/e2e/api.e2e.mjs` | Cloudinary's signature against the two worked examples of its documentation; the ticket contract; key safety; the settings; the route: session, role per purpose, "not found" for strangers, file rules, nothing signed for a refused request, no secret anywhere in a response or log, rate limit. **No upload to Cloudinary** (section 17) |
 | HTTP on the production build | `tests/e2e/api.e2e.mjs`, `security.e2e.mjs` | `next start` with **no** credentials: every endpoint fails closed (`503 server_not_configured`); a cross-site or header-less write is `403` before anything else; no cookie is `401`; other methods `405`; body cap `413`, junk `422`/`415`; the 61st sign-in attempt from one address in a minute is `429` and a forged `X-Forwarded-For` prefix does not escape the limit; the JSON 404; emulator settings in production are refused; static headers on every response; the CSP nonce; `/api/csp-report`; a headless browser on the public screens |
 | Real Admin SDK | `tests/auth-emulator/session.emulator.mjs` (CI job "Session API (Auth emulator)") | token verification, cookies, revocation, disabled and deleted users and the **error codes the server branches on** |
 | Rules | `docs/phase-2/02-RULES-CHARACTERIZATION.md`, `04-RULES-R3.md` | separate documents |
@@ -337,3 +342,34 @@ npm run dev:next                        # http://localhost:3000, API under /api
 
 What does run anywhere, without any emulator: `npm test`, `npm run lint`, `npm run build:next && npm run test:e2e`, and, with the Firebase CLI,
 `npm run test:auth-emulator:run`.
+
+## 17. Uploads (work package 2.7: the skeleton)
+
+**What it is.** `POST /api/uploads` answers "may I upload this file?" with a **ticket**: everything the browser needs to send the file straight to the storage provider. The file never passes through the server (a free serverless plan caps request bodies far below a file), the server keeps no file, and nothing uses Firebase's file storage (ESLint and a policy test refuse it). The provider sits behind a small contract (`src/server/storage/contract.js`), so a second one, an S3-compatible bucket such as Backblaze B2 (decision D7), is one more file, not a rewrite. The route **writes nothing**: no audit entry, no counter, no Firestore document; recording a file is Phase 6.
+
+**The request** is strict (unknown keys are refused with `422`): `{ institutionId, purpose, fileName, contentType, size }`. The caller is the session, and the key under which the file will live is made by the server: **the request cannot choose it**.
+
+| purpose | who may ask | accepted types, size cap | status |
+| --- | --- | --- | --- |
+| `logo` | a role with `institution.manage` or `papers.create` (the institution's logo, or the logo in a paper's heading) | PNG, JPEG, WebP; 2 MB | live |
+| `avatar` | any member of the institution | PNG, JPEG, WebP; 1 MB | live |
+| `question-image` | a role with `questions.create` | PNG, JPEG, WebP, GIF; 5 MB | live |
+| `attachment`, `voice-message` | n/a | n/a | **refused** (`422`, `not_available`) until Phase 6: they need private delivery (decision D7) |
+
+SVG and HTML are never accepted (script inside an uploaded image). A test pins that every purpose of the schema has a rule in `UPLOAD_RULES`, so a purpose cannot be added without deciding who may use it.
+
+**Order of the checks**, so that a refusal reveals nothing the caller could not already know: rate limits, session, strict schema, "is this purpose available yet" (the same for everyone), membership and role **in this institution** (a person who is not a member gets `404 institution_not_found`, the same answer as for an institution that does not exist, and is never told whether uploads are set up), a provider is present (`503 uploads_not_configured`; the log says why and names the setting, never its value), and the provider's ticket, which must pass `assertTicketShape` before it is sent: an HTTPS address, string fields, **no field whose name looks like a secret**, a valid key, an expiry. A provider that throws or breaks the contract becomes a generic `500`; the cause is only in the log.
+
+**Cloudinary** (`storage/cloudinary.js`) is a *signed* upload. The ticket carries the address (`https://api.cloudinary.com/v1_1/<cloud>/image/upload`) and the form fields `api_key` (Cloudinary's public key, present in every browser upload form), `public_id` (our key), `timestamp` and `signature`; the file goes in the `file` field. The signature is the SHA-1 of the sorted parameters with the secret appended, **checked against both worked examples of Cloudinary's documentation** and recomputed independently in the tests. Cloudinary accepts it for one hour from its timestamp. The ticket signs only the key and the time, so it cannot put a file anywhere else, but it is a **bearer token for that one key for that hour**. The secret never leaves the server: it is a `Secret` (logging it prints `[secret]`) and the tests search every response and log line for it.
+
+**The key** (`storage/keys.js`) is `folder / institutionId / purpose / 32 random hex characters`. Every part is limited to letters, digits, `_` and `-`, so a key cannot contain a path trick or a character that would change what is signed. An institution's files live in its own folder at the provider as well as in Firestore.
+
+**Not wired into the app.** The old app still uploads with an unsigned preset (`src/legacy/services/uploadService.js`); that preset name is in the public bundle, so anyone can use it, and this route does not replace it yet. Switching needs (a) a real Cloudinary account to test against, (b) a switch like `NEXT_PUBLIC_USE_SERVER_WRITES`, and (c) one design change: **today the institution logo is uploaded before the institution exists, and a ticket needs a membership**, so the create-institution flow has to create the institution first and attach the logo afterwards.
+
+**Not verified, and why it matters:**
+
+1. **No upload to a real Cloudinary account has been made.** The signature algorithm matches the documentation's examples; that Cloudinary accepts exactly these fields (a `public_id` with slashes, no upload preset, `type` left at its default) is not shown. Do this first when credentials exist.
+2. **Cloudinary does not enforce the file type or size from the ticket.** `constraints` in the ticket is advice for the browser; the server checks only the *declared* type and size. Someone holding a ticket could post a different file, within the account's own limits. **Phase 6's completion step must verify what actually arrived (type and size, from Cloudinary's answer) before a file is recorded in Firestore, and delete it if it does not match.** Until then nothing records an upload, so a stray file is unreachable from the app but still counts against the Cloudinary quota.
+3. **SHA-1** is Cloudinary's documented default and the algorithm of the verified examples; its documentation also accepts SHA-256, a one-line change to make once a real account can confirm it.
+4. **No storage quota** (total bytes per plan or institution) exists yet; the 30-per-minute per-user limit is the only brake on ticket requests.
+5. **Images only.** Documents and audio (Cloudinary's `raw` and `video` types, private delivery with signed URLs) belong to decision D7 and Phase 6.

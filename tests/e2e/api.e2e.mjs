@@ -216,6 +216,40 @@ test('POST /api/papers on the real server: cross-site is 403, no cookie is 401, 
     assert.equal((await call('/api/papers', { method, headers: sameSite() })).status, 405, `${method} must not exist`);
 });
 
+test('POST /api/uploads on the real server: cross-site is 403, no cookie is 401, a cookie without Admin credentials is 503, other methods are 405', async () => {
+  const body = JSON.stringify({
+    institutionId: 'inst1',
+    purpose: 'question-image',
+    fileName: 'diagram.png',
+    contentType: 'image/png',
+    size: 120000,
+  });
+  const foreign = await call('/api/uploads', {
+    method: 'POST',
+    headers: sameSite({ origin: 'https://evil.example' }),
+    body,
+  });
+  assert.equal(foreign.status, 403);
+  assert.equal((await foreign.json()).error.code, 'csrf_failed');
+
+  const anonymous = await call('/api/uploads', { method: 'POST', headers: sameSite(), body });
+  assert.equal(anonymous.status, 401);
+  assert.equal((await anonymous.json()).error.code, 'unauthenticated');
+
+  const withCookie = await call('/api/uploads', {
+    method: 'POST',
+    headers: sameSite({ cookie: '__Host-em_session=aaaa.bbbb.cccc' }),
+    body,
+  });
+  assert.equal(withCookie.status, 503, 'nothing can be verified without credentials, and no ticket is issued');
+  const text = await withCookie.text();
+  assert.equal(JSON.parse(text).error.code, 'server_not_configured');
+  assert.ok(!/signature|api_key|public_id/.test(text), 'no ticket material in a refusal');
+
+  for (const method of ['GET', 'PUT', 'PATCH', 'DELETE'])
+    assert.equal((await call('/api/uploads', { method, headers: sameSite() })).status, 405, `${method} must not exist`);
+});
+
 test('POST /api/invitations/accept on the real server: cross-site is 403, no cookie is 401, a cookie without Admin credentials is 503, other methods are 405', async () => {
   const body = JSON.stringify({ invitationId: 'inv1' });
   const foreign = await call('/api/invitations/accept', {

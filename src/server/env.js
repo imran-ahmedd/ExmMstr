@@ -70,6 +70,37 @@ const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 
 const EMULATOR_VARS = ['FIREBASE_AUTH_EMULATOR_HOST', 'FIRESTORE_EMULATOR_HOST', 'FIREBASE_EMULATOR_HUB'];
 
+// File uploads (src/server/storage). Cloudinary is the only provider so far (decision D7 is open). The three variables are all needed;
+// when any is set but not valid, uploads turn OFF with a message that names the variable and never prints its value. A bad storage
+// setting never stops the rest of the server, so it is NOT one of the global `problems` that every route refuses on.
+const CLOUD_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const API_KEY_RE = /^[A-Za-z0-9_-]{4,64}$/;
+const FOLDER_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+
+function readStorage(source) {
+  const cloudName = clean(source.CLOUDINARY_CLOUD_NAME);
+  const apiKey = clean(source.CLOUDINARY_API_KEY);
+  const apiSecret = clean(source.CLOUDINARY_API_SECRET);
+  const folder = clean(source.CLOUDINARY_FOLDER) || 'exam-master';
+  const wrong = [];
+  if (cloudName || apiKey || apiSecret) {
+    if (!CLOUD_NAME_RE.test(cloudName)) wrong.push('CLOUDINARY_CLOUD_NAME');
+    if (!API_KEY_RE.test(apiKey)) wrong.push('CLOUDINARY_API_KEY');
+    if (apiSecret.length < 8 || /\s/.test(apiSecret)) wrong.push('CLOUDINARY_API_SECRET');
+    if (!FOLDER_RE.test(folder)) wrong.push('CLOUDINARY_FOLDER');
+  }
+  const configured = Boolean(cloudName || apiKey || apiSecret) && wrong.length === 0;
+  return {
+    cloudinary: { configured, cloudName, apiKey, apiSecret: configured ? new Secret(apiSecret) : null, folder },
+    problem: wrong.length
+      ? {
+          code: 'invalid_storage_settings',
+          message: `File uploads are off: ${wrong.join(', ')} ${wrong.length > 1 ? 'are' : 'is'} missing or not valid.`,
+        }
+      : null,
+  };
+}
+
 /**
  * @param {Record<string, string | undefined>} [source] process.env or a test object
  */
@@ -151,6 +182,7 @@ export function readServerEnv(source = process.env) {
       // free capacity. Existing institutions are never touched; the cap only refuses NEW ones. Platform staff will be exempt (Phase 3).
       maxInstitutionsPerUser: Math.round(clamp(number(source.MAX_INSTITUTIONS_PER_USER, 3), 1, 100)),
     },
+    storage: readStorage(source),
     // Content-Security-Policy. Starts in report-only mode: violations are reported to /api/csp-report and logged, nothing is blocked.
     // allowBrowserAi stays true while the legacy browser-side Gemini calls exist (open decision D5); then it is switched off.
     csp: {
