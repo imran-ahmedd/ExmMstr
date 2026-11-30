@@ -34,7 +34,7 @@ Every edit is one of: **deny** (the statement becomes `if false`), **and** (toda
 
 | Collection / operation | Today | R3 | Browser path afterwards |
 | --- | --- | --- | --- |
-| `institutions` create | any signed-in user, any number | **denied** | `POST /api/institutions` (per-account cap, usage counters, audit entry) |
+| `institutions` create | any signed-in user, any number | **denied** | `POST /api/institutions` (per-account cap with its `accountUsage/{uid}` lock document, usage counters, audit entry) |
 | `memberships` create | creator bootstrap batch, or accepting an invitation | **denied** (the two helper functions are removed) | created by the same two server endpoints; the member limit of the plan is enforced in `POST /api/invitations/accept` |
 | `memberships` update | an admin changes `role` to any value | `role` must be one of the 8 roles | unchanged otherwise |
 | `invitations` update (the invited person) | status to `accepted` or `declined` | `declined` only | accepting is `POST /api/invitations/accept` |
@@ -61,11 +61,12 @@ somebody else's tree. R3 closes it with one `get()` of the parent; `tests/rules/
 | --- | --- | --- |
 | The committed candidate is what the generator makes from today's rules | byte comparison | `npm test` (and `npm run rules:r3:check`) |
 | Each edit is of the kind it says | the syntax trees before and after each edit, one edit at a time: "deny" changes exactly one statement to `false`; "and" keeps every old condition, in order, and adds; "narrow" shrinks one `in [..]` list; "add"/"remove" change no statement; a removed helper is called nowhere | `npm test` |
-| R3 **only tightens** | (1) for all 2,186 cases of the R3 table, R3 allows nothing today's rules deny; (2) the same for 13,116 seeded random variations of those cases (other callers, other data); (3) the check is shown to fail on a candidate that was loosened on purpose | `npm test` |
+| R3 **only tightens** | (1) for all 2,202 cases of the R3 table, R3 allows nothing today's rules deny; (2) the same for 13,116 seeded random variations of those cases (other callers, other data); (3) the check is shown to fail on a candidate that was loosened on purpose | `npm test` |
 | The table says what R3 does | every difference from today's table is an ALLOW that became DENY, has a reason, and matches a scenario; every `weakness` of today's rules is fixed by R3 or admitted below | `npm test` |
-| The table decides the way the rules text does | an independent interpreter of the rules language (`tests/rules/lib/rules-eval.mjs`, 16 unit tests of its own) decides every case, today's 1,974 and R3's 2,186, the same way the table expects | `npm test` |
+| The table decides the way the rules text does | an independent interpreter of the rules language (`tests/rules/lib/rules-eval.mjs`, 16 unit tests of its own) decides every case, today's 1,974 and R3's 2,202, the same way the table expects | `npm test` |
 | Every statement and every condition in it is the reason for at least one refusal | coverage by "decisive operand" over both rule files | `npm test` |
 | The table is sharp | **mutation analysis**: every condition of both rule files is weakened one at a time (an operand dropped, `==` flipped, a role removed from a list, ...) and the table must notice. 448 of 457 mutants of today's rules and 463 of 475 of R3 are killed; the survivors are listed with the reason each cannot differ in `tests/rules/lib/equivalent-mutants.mjs`, and the list must stay exact in both directions | `npm run rules:mutation` (about 40 s; a CI step) |
+| The server-only collections stay closed | `auditLogs`, `usage` and `accountUsage` have no rule in either file; the R3 table has 16 cases for each (read, create, change, delete, for a signed-out visitor, an outsider, an institution admin and a super admin), plus one for a member lifting their institution's `usage` counter. All are refusals. Adding a server-only collection means adding it to that list | `npm test` (the emulator run repeats them) |
 | The shapes R3 demands are the shapes the app writes | the keys of `ensureUserDoc`, `updateUserProfile`, `savePrefs` and `logActivity` are read from the app's source and compared; every action the app logs is on the list | `npm test` |
 | No rule needs more document reads than Firestore allows | the largest decision uses 3 `get()`/`exists()` calls (limit 10, 20 in a batch) | `npm test` |
 
@@ -81,7 +82,7 @@ somebody else's tree. R3 closes it with one `get()` of the parent; `tests/rules/
      language CEL that Firestore's is modelled on: `true || error` is true. The documentation does not say. The live invitation flow works only
      under this reading, which is some evidence.
    - a `list` query is judged as if every document it can return had the queried fields.
-   14 of the 2,186 R3 decisions (15 of today's 1,974) change under the strict left-to-right reading, mostly `list` queries and the invited
+   14 of the 2,202 R3 decisions (15 of today's 1,974) change under the strict left-to-right reading, mostly `list` queries and the invited
    person's decline. `node --test tests/rules-offline.test.mjs` prints the count; these are the cases to look at first if the emulator disagrees.
 3. The mutation survivor on `paidLayoutBlocked` (`hasLayout(o)`) is only visible under the strict reading: another reason to read the first
    emulator run.

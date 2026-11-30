@@ -9,8 +9,8 @@
 //   * at most 500 writes per transaction or batch, and documents under 1 MiB;
 //   * count() aggregations, and queries with ==, range, in and array-contains filters, orderBy and limit.
 //
-// It is a model, not the real thing: the same tests run against the real engine on the Firestore emulator in CI (see
-// tests/server/helpers/db.mjs). Nothing here touches the network.
+// It is a model, not the real thing, and nothing has compared it with the real engine yet: no test of this folder has run on the
+// Firestore emulator or on a real project (docs/HANDOFF.md, "First actions", step 3, plans that suite). Nothing here touches the network.
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 
 const MAX_WRITES = 500;
@@ -293,7 +293,7 @@ class FakeTransaction extends Writer {
     }
     const query = target instanceof FakeAggregate ? target.query : target;
     if (!(query instanceof FakeQuery)) throw new Error('Unsupported transaction read.');
-    this.queryReads.push({ query, signature: this.store.signature(query) });
+    if (this.store.protectQueryRanges) this.queryReads.push({ query, signature: this.store.signature(query) });
     return target.run();
   }
   async getAll(...refs) {
@@ -307,10 +307,15 @@ class FakeTransaction extends Writer {
 }
 
 export class FakeFirestore {
-  constructor({ now = () => Date.now() } = {}) {
+  // protectQueryRanges: is a transaction that READ a query invalidated when a document that would join its result is inserted meanwhile
+  // (a "phantom")? Google documents serializable isolation for Firestore transactions, which implies yes, and that is the default here.
+  // Nobody has checked it against a real project, so code that depends on it must carry a second protection on a document, and a test
+  // runs that code with this switched off: then only the DOCUMENTS a transaction read are protected (the weakest reading of the docs).
+  constructor({ now = () => Date.now(), protectQueryRanges = true } = {}) {
     this.docs = new Map(); // path -> data (plain values and Timestamps). Tests may read and seed it directly.
     this.versions = new Map(); // path -> number, bumped by every write
     this.now = now;
+    this.protectQueryRanges = protectQueryRanges;
     this.failWrites = false;
     this.seq = 0;
     this.stats = { transactions: 0, retries: 0, commits: 0 };

@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInstitution, institutionRoutes } from '../../src/server/api/institutions.js';
+import { FakeFirestore } from './helpers/firestore.mjs';
 import { T0 } from './helpers/runtime.mjs';
 import { makeRuntime, req, sessionCookieFor } from './helpers/runtime.mjs';
 
@@ -144,6 +145,25 @@ test('S-03 in parallel: ten simultaneous requests from one account still produce
   assert.equal(results.filter((r) => r.status === 403).length, 7);
   assert.equal(docsOf(t, 'institutions').length, 3, 'the transaction retried the losers against the new count');
   assert.ok(t.db.stats.retries > 0, 'the race really happened (otherwise this test proves nothing)');
+});
+
+test('S-03 in parallel, without trusting query-range locks: if Firestore protected only the documents a transaction read, ten simultaneous requests still produce exactly three institutions', async () => {
+  // The cap counts the account's institutions with a query inside the transaction. Google documents serializable isolation for
+  // transactions, which would make that enough, but it has not been tried on a real project. So the account's own document
+  // (accountUsage/{uid}) is read and written by every attempt too, and two attempts of one account can never both commit on a stale count.
+  const db = new FakeFirestore({ protectQueryRanges: false });
+  const made = makeRuntime({ limiter: () => open, db: () => db });
+  const t = { ...made, db, routes: institutionRoutes(made.runtime) };
+  const results = await Promise.all(
+    Array.from({ length: 10 }, (_, i) => create(t, school({ name: `Unprotected school ${i}` }))),
+  );
+  assert.equal(results.filter((r) => r.status === 201).length, 3);
+  assert.equal(results.filter((r) => r.status === 403).length, 7);
+  assert.equal(docsOf(t, 'institutions').length, 3);
+  assert.equal(docsOf(t, 'memberships').length, 3);
+  assert.ok(t.db.stats.retries > 0, 'the race really happened (otherwise this test proves nothing)');
+  const account = (await t.db.doc('accountUsage/u_alice').get()).data();
+  assert.deepEqual([account.uid, account.institutions], ['u_alice', 3], 'the account document keeps the tally');
 });
 
 test('institutions created before the server existed count toward the cap, and are left exactly as they were', async () => {

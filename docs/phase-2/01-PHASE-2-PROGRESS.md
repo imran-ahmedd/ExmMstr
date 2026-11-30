@@ -29,7 +29,7 @@ What you need to do next is in [`../HANDOFF.md`](../HANDOFF.md).
 | --- | --- | --- |
 | `next build` green | **Met** | `npm run build:next` and `npm run build` both pass |
 | Parity suite green | **Met for signed-out screens** | 35 of 35 browser tests on both builds; signed-in flows need a real Firebase project |
-| Isolation matrix green | **Offline only** | the case tables (1,974 today, 2,186 for R3) agree with an independent interpreter of the rules language; **never run on the Firestore emulator** |
+| Isolation matrix green | **Offline only** | the case tables (1,974 today, 2,202 for R3) agree with an independent interpreter of the rules language; **never run on the Firestore emulator** |
 | Scripted bypass attempts denied | **Offline and against fakes** | direct creates, planting documents in another institution, forged profile fields and role values are cases in the R3 table; the server refuses cross-site, header-less and unauthenticated calls (browser tests on the production build); nothing was tried against a real Firestore |
 | Backup, then restore drill | **Open** | see the backup engine above |
 | CSP report-only clean | **Met on the screens tested** | no violation on the public screens in a real browser on both builds; the signed-in screens are untested |
@@ -49,7 +49,7 @@ Run on 2026-11-29 on the committed code (`664abd3`), in this order:
 | Bundle and import graph | `npm run check` | OK |
 | Dependency audit | `npm run audit:gate` | passes; 10 accepted high advisories, earliest review date 2027-01-31 |
 | R3 candidate is current | `npm run rules:r3:check` | up to date |
-| Rules mutation analysis | `npm run rules:mutation` | today's rules: 448 of 457 mutants killed by 1,974 cases; R3: 463 of 475 by 2,186 cases; every survivor has a written reason, 0 unexplained |
+| Rules mutation analysis | `npm run rules:mutation` | today's rules: 448 of 457 mutants killed by 1,974 cases; R3: 463 of 475 by 2,202 cases; every survivor has a written reason, 0 unexplained |
 
 The rules suites that need the Firestore emulator (`test:rules:emulator`, `test:rules:r3:emulator`) were **not run**: the emulator program is downloaded from `storage.googleapis.com`, which this workspace cannot reach (and this workspace did not try to get around that).
 

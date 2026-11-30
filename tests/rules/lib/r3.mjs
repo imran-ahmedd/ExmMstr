@@ -106,6 +106,8 @@ export const R3_SEED = {
     counters: { members: 9, papers: 0, questions: 0 },
     months: {},
   },
+  // the account's own document that POST /api/institutions reads and writes (it makes the per-account cap race-proof)
+  [`accountUsage/${ADMIN}`]: { schemaVersion: 1, uid: ADMIN, institutions: 1 },
 };
 
 // ---------------------------------------------------------------------------------------------- what the app really writes
@@ -646,6 +648,7 @@ export function r3Extras({ scenario, only, isAdmin, isMember, uidOf: who, canEdi
   for (const [coll, id] of [
     ['auditLogs', 'a1'],
     ['usage', INST],
+    ['accountUsage', ADMIN],
   ]) {
     const actors = only('anon', 'outsider', 'institution_admin', 'super');
     scenario('server-only', `R3: read ${coll}`, { op: 'get', path: `${coll}/${id}`, actors, allowed: () => false });

@@ -28,7 +28,16 @@ export async function createInstitution(ctx) {
 
   const id = await runTransaction(db, async (tx) => {
     // reads first (a Firestore transaction may not read after it wrote)
-    const owned = (await tx.get(db.collection('institutions').where('createdBy', '==', user.uid).count())).data().count;
+    // The cap counts the account's institutions with a query. Google documents serializable isolation for transactions, which would
+    // make that enough, but it has not been tried on a real project. So every attempt of one account ALSO reads and writes that
+    // account's own document: two attempts can then never both commit on a stale count, whatever Firestore does with the range of the
+    // query. (Other quotas have the same protection in `usage/{institutionId}`, which every attempt reads and writes.)
+    const accountRef = db.collection('accountUsage').doc(user.uid);
+    const [ownedSnapshot] = await Promise.all([
+      tx.get(db.collection('institutions').where('createdBy', '==', user.uid).count()),
+      tx.get(accountRef),
+    ]);
+    const owned = ownedSnapshot.data().count;
     if (owned >= cap)
       throw httpError.forbidden(
         'institution_limit_reached',
@@ -72,6 +81,8 @@ export async function createInstitution(ctx) {
       months: {},
       updatedAt: at,
     });
+    // Server-only, like `usage` (no rule matches it, so clients cannot touch it). The tally is the real count after this creation.
+    tx.set(accountRef, { schemaVersion: 1, uid: user.uid, institutions: owned + 1, updatedAt: at });
     const audit = runtime.audit.prepare({
       actor: { type: 'user', uid: user.uid },
       action: 'institution.create',

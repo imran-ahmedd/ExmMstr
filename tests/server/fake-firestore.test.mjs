@@ -146,6 +146,38 @@ test('a transaction that counted a query is retried when a document matching it 
   assert.ok(attempts >= 3, 'the loser ran again');
 });
 
+test('protectQueryRanges: false models a store that protects only the documents a transaction read: a counted query is NOT retried', async () => {
+  const db = new FakeFirestore({ protectQueryRanges: false });
+  await db.doc('inst/1').set({ createdBy: 'u1' });
+  let attempts = 0;
+  const create = (id) =>
+    db.runTransaction(async (tx) => {
+      attempts += 1;
+      const { count } = (await tx.get(db.collection('inst').where('createdBy', '==', 'u1').count())).data();
+      if (count >= 2) throw new Error('limit reached');
+      tx.create(db.doc(`inst/${id}`), { createdBy: 'u1' });
+    });
+  const results = await Promise.allSettled([create('2'), create('3')]);
+  assert.deepEqual(
+    results.map((r) => r.status),
+    ['fulfilled', 'fulfilled'],
+    'both saw a count of one, so both were allowed: the limit of two is broken',
+  );
+  assert.equal((await db.collection('inst').where('createdBy', '==', 'u1').get()).size, 3);
+  assert.equal(attempts, 2, 'nobody ran again');
+
+  // documents that were read stay protected in this mode
+  const same = new FakeFirestore({ protectQueryRanges: false });
+  await same.doc('c/x').set({ n: 0 });
+  const bump = () =>
+    same.runTransaction(async (tx) => {
+      const { n } = (await tx.get(same.doc('c/x'))).data();
+      tx.set(same.doc('c/x'), { n: n + 1 });
+    });
+  await Promise.all([bump(), bump(), bump()]);
+  assert.equal((await same.doc('c/x').get()).data().n, 3, 'no lost update even then');
+});
+
 test('batches and documents have the real size limits', async () => {
   const db = new FakeFirestore();
   const batch = db.batch();

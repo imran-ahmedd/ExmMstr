@@ -181,6 +181,7 @@ Plans and limits live in `src/shared/plans`. The server enforces them with one d
 
 - **One transaction per write.** Read the counters, check the limit, write the documents **and** the new counters **and** the audit entry. Two requests racing for the
   last free slot cannot both win: Firestore retries the loser, which sees the new counter and is refused. Up to 10 attempts (the SDK default is 5).
+  (The per-account institution cap uses a second document of the same kind, `accountUsage/{uid}`: see its bullet below.)
   A transaction that still loses is `503 busy` with `Retry-After: 1`, a "try again", never a 500 and never a silent success.
 - **Institutions from the old app have no `usage` document.** The first server-side write counts the real documents (count aggregations, about one read per
   thousand documents) and stores the result with that write. This is the additive data migration (M4): nothing is rewritten and no script has to run.
@@ -196,7 +197,15 @@ Plans and limits live in `src/shared/plans`. The server enforces them with one d
   rules refuse the same change on a paper update (`permission-denied` in the browser). A layout id that is not one of the eight presets must be a layout **saved by this institution**
   (otherwise `422 validation_failed` with `unknown_template`). The gate looks at the layout **id** (`design.templateId`) only, which is what the plans sell. Decision D4 is still open: the master prompt's catalogue lists these layouts
   as free, the live app sells them with paid plans. The code follows the live app until the owner decides.
-- **Per-account institution cap** (`MAX_INSTITUTIONS_PER_USER`, default 3): counted from `institutions` where `createdBy` is the caller, in the transaction that creates the institution.
+- **Per-account institution cap** (`MAX_INSTITUTIONS_PER_USER`, default 3): the number of `institutions` documents whose `createdBy` is the caller, counted with a `count()`
+  aggregation **in the transaction that creates the institution**. That transaction also reads and rewrites one more server-only document, `accountUsage/{uid}`
+  (`{ schemaVersion, uid, institutions, updatedAt }`; no client rule exists for it either). It is there for one reason: every attempt of one account touches the **same
+  document**, so two attempts can never both commit on a stale count. Without it the cap would depend on Firestore also blocking a **new** document from appearing inside the
+  range of a counted query that a transaction read. Google describes transactions as serializable, which would be enough, and the SDK documents locks on the documents a query matched; but
+  nothing I ran shows the range protection, least of all for `count()`. The stored
+  tally is never used for the decision (the real count is), so a stale tally cannot block anyone; it is only read to take the lock. Test: ten simultaneous requests from one
+  account produce exactly three institutions even on a fake that protects only the documents a transaction read (`protectQueryRanges: false`); the test fails with ten institutions when the
+  `accountUsage` read is removed.
 - **Not enforced yet:** the monthly export and AI-credit limits (exports are generated in the browser; AI runs in the browser with the person's own key).
 
 ## 8. The audit log
@@ -291,7 +300,12 @@ Before R2 (turning the switch on for real users) all of these must be true:
 
 1. **Transactions against a real Firestore.** The fake mimics Firestore's read-before-write rule, retries and contention, but it is a fake. The Firestore emulator could not be downloaded where this was written. Checked
    against the installed SDK's type definitions (`@google-cloud/firestore` 9.4.1 under `firebase-admin` 14.5.1): `Transaction.get()` accepts an aggregate query (`count()`), `runTransaction` accepts `maxAttempts`. Whether
-   Firestore returns `ABORTED` (code 10) or "too much contention" exactly as `transaction.js` expects under real load is not shown.
+   Firestore returns `ABORTED` (code 10) or "too much contention" exactly as `transaction.js` expects under real load is not shown. The fake models two things that the caps lean on: a read locks the documents it
+   matched, and (switchable with `protectQueryRanges`) a query's range is protected against new documents. Whether the real engine does the second for a `count()` inside a transaction is **not shown**, and
+   neither is what the locks cost when thousands of documents match a recount (the first write of an old institution, and the check just before a refusal, both recount). The institution cap does not
+   depend on the second (it has the `accountUsage` document, section 7), and each institution's counters are one document that every transaction reads and writes. A self-review (mine, not
+   independent) found that the cap had relied on the range protection, which is why the `accountUsage` document exists. The header of `tests/server/helpers/firestore.mjs` now says the same:
+   the fake has never been compared with the real engine, and no test of that folder has run on the emulator.
 2. **Any real project.** No real ID token, no real session cookie from Google, no real Firestore document has been touched from here. The first staging run is the first real test.
 3. **Signature checks.** The Auth emulator issues unsigned tokens, so a forged signature and an expired token are covered only by the fakes.
 4. **A signed-in browser against the real server** (the Google sign-in popup, the session cookie set by a real response, the signed-in screens under the CSP). The headless browser tests cover the public screens only.
