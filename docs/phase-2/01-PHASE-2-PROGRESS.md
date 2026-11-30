@@ -1,10 +1,10 @@
 # Phase 2 — Progress report
 
-2026-11-29 · branch `phase-2b` · 21 commits after the tag `phase-2a` · every number below comes from a run made on the committed code on that day.
+2026-11-30 · branch `phase-2b` · 24 commits after the tag `phase-2a` · every number below comes from a run made on the committed code on that day.
 
 ## In one paragraph
 
-Phase 2 is **built and verified as far as this workspace allows. It is not accepted.** The code of every work package except two deliberately deferred ones is written and committed, and it passes 504 unit tests, 35 browser tests, 11 tests against the real Firebase Admin SDK (on the Auth emulator) and an offline analysis of the security rules. What has **never** happened is anything that needs a real Firebase project, the Firestore emulator, a hosting platform or a real Cloudinary account: none of them was reachable from here. The master prompt says a feature is not complete until its main workflow has worked, so four lines of the exit gate are open and the migration stops before step R2. Nothing was pushed, deployed or changed in the `tvexam` project, and no production data was touched.
+Phase 2 is **built and verified as far as this workspace allows. It is not accepted.** The code of every work package except two deliberately deferred ones is written and committed, and it passes 506 unit tests, 35 browser tests, 11 tests against the real Firebase Admin SDK (on the Auth emulator) and an offline analysis of the security rules. What has **never** happened is anything that needs a real Firebase project, the Firestore emulator, a hosting platform or a real Cloudinary account: none of them was reachable from here. The master prompt says a feature is not complete until its main workflow has worked, so four lines of the exit gate are open and the migration stops before step R2. Nothing was pushed, deployed or changed in the `tvexam` project, and no production data was touched.
 
 What you need to do next is in [`../HANDOFF.md`](../HANDOFF.md).
 
@@ -17,7 +17,7 @@ What you need to do next is in [`../HANDOFF.md`](../HANDOFF.md).
 | 2.3 | Server foundation | **Done** | Admin SDK wrapper (auth and Firestore only); `defineRoute` (request id, CSRF, rate limits, session, strict body, JSON errors, logs); `/api/health`, `/api/csp-report`, JSON 404; security headers; CSP in **report-only** mode; audit entries; in-memory rate limiter | Never run on a host. The limiter is per process, so weak on serverless ([`03`](03-SERVER-FOUNDATION.md) section 9) |
 | 2.4 | `src/shared` | **Done** | tenant and platform permissions, plans and entitlements, the 50-template matrix, request schemas (zod 4), activity actions; drift tests tie the rules helpers, the Cloud Function constants and the plan seed to it | The old app's own constants are still a copy (guarded by tests, not yet re-exported) |
 | 2.5 | Authentication | **Done in code** | `/api/session` (create, read, sign out this device or all devices); e-mail must be verified and `users/{uid}.status` active; revocation checked on every request; 11 tests on the real Admin SDK found and fixed two bugs | No re-authentication dialog in the old app yet (needed before R2); TOTP is built but not wired; no login history or lockout |
-| 2.6 | Migration, chokepoint, rules | **R1 done · R2 not done · R3 prepared** | `POST /api/institutions` (cap per account), `/questions`, `/papers` (layout gate), `/invitations/accept`; each is one transaction: limit, data, counters, audit entry; the first server write counts the real documents (the additive migration M4: nothing is rewritten); the browser switch `NEXT_PUBLIC_USE_SERVER_WRITES` is **off** by default; `firestore.rules.r3` is generated, checked offline and **not deployed** | R2 needs a host that runs the server (D3). R3 needs the emulator, a staging project and a Firebase project of EXAM MASTER's own (S-01) |
+| 2.6 | Migration, chokepoint, rules | **R1 done · R2 not done · R3 prepared** | `POST /api/institutions` (cap per account, with a lock document of its own), `/questions`, `/papers` (layout gate), `/invitations/accept`; each is one transaction: limit, data, counters, audit entry; the first server write counts the real documents (the additive migration M4: nothing is rewritten); the browser switch `NEXT_PUBLIC_USE_SERVER_WRITES` is **off** by default; `firestore.rules.r3` is generated, checked offline and **not deployed** | R2 needs a host that runs the server (D3). R3 needs the emulator, a staging project and a Firebase project of EXAM MASTER's own (S-01) |
 | 2.7 | Storage abstraction | **Skeleton done** | provider contract, key scheme, Cloudinary signed-upload tickets, `POST /api/uploads` (logo, avatar, question image), settings; nothing uses Firebase Storage | No upload to a real Cloudinary account was made; not wired into the app; Phase 6 must verify what actually arrives |
 | 2.8 | UI foundation (shadcn base, tokens, i18n infrastructure) | **Deferred** | none, on purpose | Tailwind's base reset and shadcn's CSS variables would restyle the old screens that live in the same page. Do it with the first ported screen (Phase 3), where the difference can be seen and compared |
 | 2.9 | Read efficiency | **2.9a done · 2.9b deferred** | the dashboard asks Firestore for 6 papers instead of up to 300; paper-list queries are filtered by role and bounded; the free-quota message (Part A) | Search and "load more" for the library and the question bank change what people see and need a real Firestore (indexes, cursors) to check. The library still shows the newest 300 papers (as before) |
@@ -37,11 +37,11 @@ What you need to do next is in [`../HANDOFF.md`](../HANDOFF.md).
 
 ## Numbers
 
-Run on 2026-11-29 on the committed code (`664abd3`), in this order:
+Run on 2026-11-30 on the committed code (`a8f911c`; the commit after it changes documents only), in this order:
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Unit and policy tests | `npm test` | **504 pass**, 0 fail (27 s). Part A ended at 121 |
+| Unit and policy tests | `npm test` | **506 pass**, 0 fail (14 s). Part A ended at 121 |
 | Browser tests, both builds | `npm run build && npm run build:next && npm run test:e2e` | **35 pass**, 0 fail (2 min) |
 | Session API, real Admin SDK | `npx --yes firebase-tools@15.37.0 emulators:exec --only auth --project demo-exam-master "npm run test:auth-emulator"` | **11 pass** |
 | Lint | `npm run lint` | 0 errors, 9 warnings (the ceiling; all in old code) |
@@ -56,7 +56,7 @@ The rules suites that need the Firestore emulator (`test:rules:emulator`, `test:
 ## What was NOT verified
 
 1. **The rules on the real engine.** The decisions come from an interpreter written here. It is strong evidence against a typo and weak evidence against a misunderstanding of the language. Two of its assumptions are listed in [`04-RULES-R3.md`](04-RULES-R3.md); 14 R3 decisions change under the strict reading of them.
-2. **Transactions on a real Firestore.** The quota code was tested against a faithful fake.
+2. **Transactions on a real Firestore.** The quota code was tested against a fake that has never been compared with the real engine. One test runs it on the weakest reading of Firestore's isolation (a transaction protects only the documents it read; see the self-review below).
 3. **Any real project.** No real ID token, session cookie or document was touched. The first staging run is the first real test.
 4. **A signed-in browser** against the real server, including Google sign-in and the signed-in screens under the CSP.
 5. **Any hosting platform**, including how it reports the client address (decisions D3 and D8).
@@ -66,6 +66,18 @@ The rules suites that need the Firestore emulator (`test:rules:emulator`, `test:
 9. **Performance and the free-quota estimates** of [`00-ZERO-COST-ADDENDUM.md`](00-ZERO-COST-ADDENDUM.md).
 
 Details and the reasoning: [`03-SERVER-FOUNDATION.md`](03-SERVER-FOUNDATION.md) sections 13 and 17, [`04-RULES-R3.md`](04-RULES-R3.md).
+
+## Self-review (mine, not independent)
+
+Before the last code commit I read the server again as a reviewer instead of as the author: the request pipeline (`src/server/http`, the CSRF check, the rate limiter), the session and tenant checks, the quota transaction and its helpers, the endpoint handlers, the audit writer, the settings reader (the client-address logic), the request schemas, the route files, the CI workflow and `firestore.indexes.json`. Same author, same blind spots: this is **not** the independent review that [`../HANDOFF.md`](../HANDOFF.md) still asks for.
+
+| Found | Why it mattered | What was done |
+| --- | --- | --- |
+| The per-account institution cap (S-03) was safe only if Firestore stops a **new** document from appearing in the range of a counted query that a transaction has read | Google describes transactions as serializable, which would be enough, but nothing here ran on a real project. If the protection does not hold for `count()`, parallel requests from one account could pass the cap | A test first: on a fake that protects only the documents a transaction read, ten parallel requests created **ten** institutions. Then a server-only `accountUsage/{uid}` document that every attempt of one account reads and rewrites: the same ten requests now create three (the other seven get `403 institution_limit_reached`), and removing the account read, or making the tally a constant, makes the test fail. The rules tests pin the new collection as closed to every client |
+| A comment in the fake-Firestore helper said the same tests also run on the Firestore emulator in CI, and named a helper file that does not exist | A reader would believe the transactions had been checked on the real engine | Corrected: the fake has never been compared with the real engine, and no test of that folder has run on the emulator |
+| `.env.example` listed none of the optional server settings | The host spike (D8) depends on the client-address settings (`TRUSTED_PROXY_HOPS`, `CLIENT_IP_HEADER`) being right: a wrong value gives one shared rate-limit bucket or an address the visitor can choose | The settings are listed (commented out, with their defaults) and point to the table in [`03-SERVER-FOUNDATION.md`](03-SERVER-FOUNDATION.md) section 2 |
+
+Nothing else turned up that I could show with a failing test or a wrong statement. That is what a second look by the same hands can find; it does not say there is nothing else.
 
 ## Findings of the Phase 1 security audit
 
@@ -123,13 +135,16 @@ d024329 WP 2.6c papers and layout gate          8a243ef WP 2.6d browser switch (
 0919988 WP 2.6e invitations                     3871509 WP 2.6f R3 rules, interpreter, mutation
 be51855 zod 4 + resolvers + CSP                 7b397d3 WP 2.9a dashboard reads
 664abd3 WP 2.7  uploads skeleton                (+ 97a0426, f70406b: Prettier and blame-ignore)
+56b375d handoff, progress report, README        a8f911c self-review: institution cap
 ```
+
+`git log --oneline phase-2a..` lists all 24, including the one that holds this report.
 
 ## Run it
 
 ```bash
 npm install
-npm test                         # 504 tests
+npm test                         # 506 tests
 npm run lint && npm run format:check && npm run check
 npm run build && npm run build:next && npm run test:e2e
 npm run audit:gate               # needs the npm registry

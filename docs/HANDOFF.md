@@ -1,10 +1,10 @@
 # HANDOFF — where Phase 2 stands and what happens next
 
-2026-11-29 · branch `phase-2b` (21 commits after the tag `phase-2a`). The evidence is in [`phase-2/01-PHASE-2-PROGRESS.md`](phase-2/01-PHASE-2-PROGRESS.md).
+2026-11-30 · branch `phase-2b` (24 commits after the tag `phase-2a`). The evidence is in [`phase-2/01-PHASE-2-PROGRESS.md`](phase-2/01-PHASE-2-PROGRESS.md).
 
 ## বাংলায় সারসংক্ষেপ
 
-ফেজ ২-এর কোড লেখা হয়েছে এবং এখানে যতটা সম্ভব যাচাই করা হয়েছে: ৫০৪টি ইউনিট টেস্ট, ৩৫টি ব্রাউজার টেস্ট এবং আসল Firebase Admin SDK-র ১১টি টেস্ট পাস করেছে। তবুও ফেজ ২ **এখনো গৃহীত হয়নি**: আসল Firebase প্রজেক্ট, Firestore emulator, হোস্টিং আর Cloudinary ছাড়া কিছু ধাপ যাচাই করা যায়নি। `tvexam` প্রজেক্টে কোনো ডিপ্লয় বা পরিবর্তন করা হয়নি; পুরনো অ্যাপ আগের মতোই চলে।
+ফেজ ২-এর কোড লেখা হয়েছে এবং এখানে যতটা সম্ভব যাচাই করা হয়েছে: ৫০৬টি ইউনিট টেস্ট, ৩৫টি ব্রাউজার টেস্ট এবং আসল Firebase Admin SDK-র ১১টি টেস্ট পাস করেছে। তবুও ফেজ ২ **এখনো গৃহীত হয়নি**: আসল Firebase প্রজেক্ট, Firestore emulator, হোস্টিং আর Cloudinary ছাড়া কিছু ধাপ যাচাই করা যায়নি। `tvexam` প্রজেক্টে কোনো ডিপ্লয় বা পরিবর্তন করা হয়নি; পুরনো অ্যাপ আগের মতোই চলে।
 
 এখন আপনার কাজ (এই ক্রমে):
 
@@ -74,9 +74,9 @@ Only the first four block work. Each says what it unblocks.
 
 **First actions for the assistant, in order**
 
-1. `unzip`, `npm ci`, then `npm test` (expect **504**), `npm run lint` (0 errors, 9 warnings), `npm run build && npm run build:next && npm run test:e2e` (expect **35**).
+1. `unzip`, `npm ci`, then `npm test` (expect **506**), `npm run lint` (0 errors, 9 warnings), `npm run build && npm run build:next && npm run test:e2e` (expect **35**).
 2. The emulator results: read the CI logs, or run `npx --yes firebase-tools@15.37.0 emulators:exec --only firestore --project demo-exam-master "npm run test:rules"` and the `:r3` variant. Treat every disagreement as a finding to understand.
-3. Write the Firestore-emulator suite for the quota code (the fake-Firestore tests in `tests/server` are the template): races, `ABORTED` and contention, `count()` inside a transaction.
+3. Write the Firestore-emulator suite for the quota code (the fake-Firestore tests in `tests/server` are the template): races, `ABORTED` and contention, `count()` inside a transaction, and ten parallel `POST /api/institutions` from one account must give at most the cap. The cap carries a second protection (`accountUsage/{uid}`) because nobody knows yet whether Firestore blocks a new document from joining the range of a counted query inside a transaction; the emulator is where to find out whether that second protection is needed (it is harmless either way: one extra document write when an institution is created).
 4. The D8 spike on the chosen host with the staging project.
 5. The re-authentication dialog in the old app (the rest of WP 2.5), then **R2 on staging**.
 6. The signed-in checklist below, then **R3 on staging**, then decide about production.
@@ -121,7 +121,7 @@ The automated suite can only reach the signed-out screens. Do each step with the
 
 ## An independent review is still missing
 
-A fresh reader of `src/server/**`, the session flow and `firestore.rules.r3` is the most valuable thing that has not happened. It was started twice and stopped both times by the account's usage limit before it produced anything. Ask for it in the new chat (give the reviewer the code, not my conclusions), or have a person who knows Firebase security read `diff firestore.rules firestore.rules.r3` and `src/server/data`. The self-review in the progress report is not a substitute.
+A fresh reader of `src/server/**`, the session flow and `firestore.rules.r3` is the most valuable thing that has not happened. It was started twice and stopped both times by the account's usage limit before it produced anything. Ask for it in the new chat (give the reviewer the code, not my conclusions), or have a person who knows Firebase security read `diff firestore.rules firestore.rules.r3` and `src/server/data`. I did read the server once more myself before the last code commit (the progress report, "Self-review"). It found one real weakness, the institution cap, which is fixed; that is a reason to expect a stranger to find more, not a substitute for one.
 
 ## Deferred on purpose
 
